@@ -5,6 +5,7 @@
       - woodpecker_servers is sequence
       - woodpecker_servers is not string
       - woodpecker_servers is not mapping
+      - (woodpecker_servers | map(attribute='name') | list | length) == (woodpecker_servers | map(attribute='name') | unique | list | length)
 
 - name: Initialize server list
   set_fact:
@@ -16,15 +17,16 @@
     file: prepare_server.yml
     apply:
       tags: [server]
-  loop: "{{ woodpecker_servers }}"
+  loop: "{{ woodpecker_servers | map(attribute='name') | list }}"
   loop_control:
-    loop_var: server_entry
+    loop_var: _woodpecker_server_name
+  vars:
+    server_entry: "{{ woodpecker_servers | selectattr('name', 'equalto', _woodpecker_server_name) | first }}"
   no_log: true
 
-- name: Validate unique server names and host ports
+- name: Validate unique host ports
   assert:
     that:
-      - (_woodpecker_servers | map(attribute='name') | list | length) == (_woodpecker_servers | map(attribute='name') | unique | list | length)
       - _woodpecker_ports | length == (_woodpecker_ports | unique | list | length)
   vars:
     _woodpecker_ports: "{{ (_woodpecker_servers | map(attribute='port') | map('int') | list) + (_woodpecker_servers | map(attribute='rpcPort') | map('int') | list) + (_woodpecker_servers | selectattr('install_method', 'equalto', 'native') | map(attribute='http_port') | map('int') | list) }}"

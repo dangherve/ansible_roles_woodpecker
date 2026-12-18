@@ -33,8 +33,9 @@
     file: instance.yml
     apply:
       tags: [agent]
-  loop: "{{ _woodpecker_agents | default([]) | rejectattr('state', 'equalto', 'unmanaged') | list }}"
+  loop: "{{ _woodpecker_agents | rejectattr('state', 'equalto', 'unmanaged') | map(attribute='clientName') | list }}"
   loop_control:
-    loop_var: instance
-    label: "{{ instance.clientName }}"
+    loop_var: _woodpecker_agent_name
+  vars:
+    instance: "{{ _woodpecker_agents | selectattr('clientName', 'equalto', _woodpecker_agent_name) | first }}"
   no_log: true

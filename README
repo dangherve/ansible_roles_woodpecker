@@ -13,6 +13,11 @@ enabled component. Component entry points prepare their own configuration
 before deployment. When multiple components are enabled, they are managed sequentially
 (server, agent, CLI); a later component's invalid configuration does not roll back
 an earlier deployment. Server and agent preparation are independent.
+Dynamic instance includes use the server name or agent clientName as their loop
+key, looking up the remaining settings on each host. With the default linear
+strategy, matching instance names can share task batches across hosts even when
+host-specific settings differ. Native and Docker server deployments are grouped
+separately. Instances remain sequential on each host.
 Both server and agent deployments call the shared config_root.yml task before
 writing configuration. By default the root is 0711, the servers directory 0700,
 and agent configuration directories have dedicated groups and private permissions.
