@@ -12,7 +12,7 @@
       - server_entry.domainName | length > 0
       - _woodpecker_server.port | string is match('^[0-9]+$') and 1 <= _woodpecker_server.port | int <= 65535
       - _woodpecker_server.rpcPort | string is match('^[0-9]+$') and 1 <= _woodpecker_server.rpcPort | int <= 65535
-      - server_entry.agentSecret | string | length > 0
+      - server_entry.agentSecret is not defined or (server_entry.agentSecret is string and server_entry.agentSecret | length > 0)
       - server_entry.listen_address is not defined or (server_entry.listen_address is string and server_entry.listen_address is match('^([0-9.]+|[0-9A-Fa-f:]+)$'))
       - server_entry.rpc_listen_address is not defined or (server_entry.rpc_listen_address is string and server_entry.rpc_listen_address is match('^([0-9.]+|[0-9A-Fa-f:]+)$'))
       - server_entry.sslCert is match('^/')
@@ -20,7 +20,16 @@
       - _woodpecker_method != 'native' or (server_entry.sslCert is match('^/[^\s%]+$') and server_entry.sslKey is match('^/[^\s%]+$'))
       - server_entry.server_volumes is not defined or (server_entry.server_volumes is sequence and server_entry.server_volumes is not string and server_entry.server_volumes is not mapping)
       - (server_entry.server_volumes | default([]) | reject('string') | list | length) == 0
-      - (server_entry.githubID is defined and server_entry.githubSecret is defined) or (server_entry.githubID is not defined and server_entry.gitlabId is defined and server_entry.gitlabSecret is defined)
+      - (['githubID', 'gitlabId', 'bitbucketId', 'bitbucketDcClientId'] | intersect(server_entry.keys() | list) | length) == 1
+      - (server_entry.githubID is defined) == (server_entry.githubSecret is defined)
+      - (server_entry.gitlabId is defined) == (server_entry.gitlabSecret is defined)
+      - (server_entry.bitbucketId is defined) == (server_entry.bitbucketSecret is defined)
+      - (server_entry.bitbucketDcClientId is defined) == (server_entry.bitbucketDcClientSecret is defined)
+      - (server_entry.bitbucketDcClientId is defined) == (server_entry.bitbucketDcUrl is defined)
+      - (server_entry.bitbucketDcClientId is defined) == (server_entry.bitbucketDcGitUsername is defined)
+      - (server_entry.bitbucketDcClientId is defined) == (server_entry.bitbucketDcGitPassword is defined)
+      - server_entry.bitbucketDcUrl is not defined or server_entry.bitbucketDcUrl is match('^https?://[^\\s]+$')
+      - server_entry.bitbucketDcScopeProjectAdmin is not defined or (server_entry.bitbucketDcClientId is defined and server_entry.bitbucketDcScopeProjectAdmin is boolean)
       - server_entry.logFile is not defined or (server_entry.logFile is match('^[A-Za-z0-9_.-]+$') and server_entry.logFile not in ['.', '..'])
       - _woodpecker_db.driver in ['postgres', 'sqlite3', 'sqlite', 'mysql', 'mariadb']
       - _woodpecker_db.managed is boolean

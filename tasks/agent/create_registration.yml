@@ -1,0 +1,105 @@
+# Only a new or explicitly removed identity can be enrolled automatically.
+- name: Inspect existing local registration before enrollment
+  stat:
+    path: "{{ [_woodpecker_config, 'registration', 'agent.conf'] | path_join }}"
+    follow: false
+  register: _woodpecker_enrollment_file
+
+- name: Require fresh agent registration
+  assert:
+    that:
+      - not ansible_check_mode
+      - not _woodpecker_enrollment_file.stat.exists
+    fail_msg: Automatic enrollment requires a normal run and no local registration file. Stop and reconcile any existing agent first.
+
+# Verify the server is ready and the administrator token works before
+# changing shared state. Retry only this read-only request.
+- name: Wait for authenticated agent API before enrollment
+  uri:
+    url: "{{ _woodpecker_api_url }}/api/agents?perPage=1"
+    method: GET
+    headers:
+      Authorization: "Bearer {{ instance.api_token }}"
+    status_code: [200, 401, 403]
+    follow_redirects: none
+    validate_certs: true
+  delegate_to: localhost
+  become: false
+  register: _woodpecker_api_ready
+  until: _woodpecker_api_ready.status | default(-1) in [200, 401, 403]
+  retries: 5
+  delay: 2
+  failed_when: _woodpecker_api_ready.status | default(-1) != 200
+  no_log: true
+
+- name: Claim enrollment in shared state
+  dangherve.shared_state.record:
+    namespace: woodpecker
+    key: "{{ _woodpecker_registration_key }}"
+    action: put
+    sensitive: true
+    expected_revision: "{{ _woodpecker_registration_revision | int }}"
+    value: "{{ {'state': 'pending', 'name': instance.agent_hostname} | to_json }}"
+  register: _woodpecker_registration_claim
+  no_log: true
+
+- name: Confirm enrollment claim was committed
+  assert:
+    that:
+      - not (_woodpecker_registration_claim.queued | default(false))
+      - _woodpecker_registration_claim.revision | int == (_woodpecker_registration_revision | int + 1)
+      - _woodpecker_registration_claim.value is defined
+    fail_msg: Enrollment was not committed on the shared-state primary. Do not create an agent yet.
+
+# POST is not idempotent. Do not retry it if its outcome is unknown.
+- name: Create individual agent on Woodpecker
+  uri:
+    url: "{{ _woodpecker_api_url }}/api/agents"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ instance.api_token }}"
+    body_format: json
+    body:
+      name: "{{ instance.agent_hostname }}"
+    status_code: 200
+    follow_redirects: none
+    validate_certs: true
+    return_content: true
+  delegate_to: localhost
+  become: false
+  register: _woodpecker_created_agent
+  changed_when: true
+  no_log: true
+
+- name: Validate created agent identity
+  assert:
+    that:
+      - _woodpecker_created_agent.json.id | string is match('^[1-9][0-9]*$')
+      - _woodpecker_created_agent.json.name == instance.agent_hostname
+      - _woodpecker_created_agent.json.token is string
+      - _woodpecker_created_agent.json.token | length > 0
+  no_log: true
+
+- name: Persist new registration before configuring agent
+  dangherve.shared_state.record:
+    namespace: woodpecker
+    key: "{{ _woodpecker_registration_key }}"
+    action: put
+    sensitive: true
+    expected_revision: "{{ _woodpecker_registration_claim.revision | int }}"
+    value: "{{ {'state': 'registered', 'name': instance.agent_hostname, 'id': _woodpecker_created_agent.json.id, 'token': _woodpecker_created_agent.json.token} | to_json }}"
+  register: _woodpecker_registration_saved
+  no_log: true
+
+- name: Require committed agent credentials
+  assert:
+    that:
+      - not (_woodpecker_registration_saved.queued | default(false))
+      - _woodpecker_registration_saved.revision | int == (_woodpecker_registration_claim.revision | int + 1)
+      - _woodpecker_registration_saved.value is defined
+    fail_msg: The new agent exists but its token is not confirmed in shared state. Reconcile the registration before retrying.
+
+- name: Load committed registration
+  set_fact:
+    _woodpecker_registration: "{{ _woodpecker_registration_saved.value | from_json }}"
+  no_log: true

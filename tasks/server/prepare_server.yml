@@ -1,5 +1,6 @@
 - name: Normalize and validate server
   vars:
+    _woodpecker_secret_server: "{{ (server_entry.name ~ '.' ~ server_entry.domainName).rstrip('.') | lower }}"
     _woodpecker_method: "{{ server_entry.install_method | default(woodpecker_server_install_method) }}"
     _woodpecker_server: "{{ {'install_method': _woodpecker_method, 'port': woodpecker_server_https_port, 'rpcPort': woodpecker_server_grpc_port, 'http_port': woodpecker_server_http_port, 'http_listen_address': '127.0.0.1'} | combine(server_entry) }}"
     _woodpecker_db: "{{ {'driver': 'sqlite3', 'managed': false, 'host': ('127.0.0.1' if _woodpecker_method == 'native' else 'host.docker.internal'), 'port': 5432, 'name': '', 'user': '', 'password': ''} | combine(server_entry.database | default({})) }}"
@@ -16,7 +17,13 @@
     - name: Validate normalized server
       import_tasks: validate.yml
 
+    - name: Resolve shared server secret when omitted
+      include_tasks: ../shared_secret.yml
+      when:
+        - server_entry.agentSecret is not defined
+        - _woodpecker_secret_server not in (_woodpecker_shared_secrets | default({}))
+
     - name: Append normalized server
       set_fact:
-        _woodpecker_servers: "{{ _woodpecker_servers + [_woodpecker_server | combine({'_db': _woodpecker_db, '_db_delegate': _woodpecker_db_delegate, '_network': _woodpecker_network, '_reset': _woodpecker_reset_server, '_config_dir': _woodpecker_server_config, '_data_dir': _woodpecker_server_data, '_account': _woodpecker_account, '_public_url': _woodpecker_public_url, '_hba_address': _woodpecker_hba_address})] }}"
+        _woodpecker_servers: "{{ _woodpecker_servers + [_woodpecker_server | combine({'agentSecret': (server_entry.agentSecret if server_entry.agentSecret is defined else _woodpecker_shared_secrets[_woodpecker_secret_server]), '_db': _woodpecker_db, '_db_delegate': _woodpecker_db_delegate, '_network': _woodpecker_network, '_reset': _woodpecker_reset_server, '_config_dir': _woodpecker_server_config, '_data_dir': _woodpecker_server_data, '_account': _woodpecker_account, '_public_url': _woodpecker_public_url, '_hba_address': _woodpecker_hba_address})] }}"
       no_log: true

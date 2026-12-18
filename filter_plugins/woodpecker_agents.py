@@ -181,12 +181,22 @@ def normalize_agents(entries, servers, profiles, defaults, backend_defaults,
                 config["systemd"] = systemd
                 mode = config.get("registration", "shared")
                 if mode not in ("shared", "individual"):
-                    fail("Use shared or individual registration; API registration is not available yet")
-                secret = config.get("agent_token" if mode == "individual" else "agentSecret")
-                if not isinstance(secret, str) or not secret or "\n" in secret or "\r" in secret:
-                    fail("Missing or invalid agent credential for " + client)
+                    fail("Use shared or individual registration")
+                credential_key = "agent_token" if mode == "individual" else "agentSecret"
                 config["registration"] = mode
-                config["_agent_credential"] = secret
+                config.pop("_agent_credential", None)
+                config.pop("_shared_secret_server", None)
+                if credential_key in config:
+                    secret = config[credential_key]
+                    if not isinstance(secret, str) or not secret or "\n" in secret or "\r" in secret:
+                        fail("Invalid agent credential for " + client)
+                    config["_agent_credential"] = secret
+                elif mode == "shared":
+                    config["_shared_secret_server"] = (server_name + "." + config["domainName"]).rstrip(".").lower()
+                else:
+                    api_token = config.get("api_token")
+                    if not isinstance(api_token, str) or not api_token or "\n" in api_token or "\r" in api_token:
+                        fail("Automatic individual registration requires api_token for " + client)
                 labels = config.get("label", "")
                 if not isinstance(labels, str) or "\n" in labels or "\r" in labels:
                     fail("label must be a comma-separated string")

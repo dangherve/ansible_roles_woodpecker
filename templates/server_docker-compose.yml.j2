@@ -30,13 +30,27 @@ services:
       WOODPECKER_GITHUB: "true"
       WOODPECKER_GITHUB_CLIENT: {{ q(instance.githubID) }}
       WOODPECKER_GITHUB_SECRET: {{ q(instance.githubSecret) }}
-{% else %}
+{% elif instance.gitlabId is defined %}
       WOODPECKER_GITLAB: "true"
 {% if instance.gitLabServer is defined %}
       WOODPECKER_GITLAB_URL: {{ q(instance.gitLabServer) }}
 {% endif %}
       WOODPECKER_GITLAB_CLIENT: {{ q(instance.gitlabId) }}
       WOODPECKER_GITLAB_SECRET: {{ q(instance.gitlabSecret) }}
+{% elif instance.bitbucketId is defined %}
+      WOODPECKER_BITBUCKET: "true"
+      WOODPECKER_BITBUCKET_CLIENT: {{ q(instance.bitbucketId) }}
+      WOODPECKER_BITBUCKET_SECRET: {{ q(instance.bitbucketSecret) }}
+{% else %}
+      WOODPECKER_BITBUCKET_DC: "true"
+      WOODPECKER_BITBUCKET_DC_CLIENT_ID: {{ q(instance.bitbucketDcClientId) }}
+      WOODPECKER_BITBUCKET_DC_CLIENT_SECRET: {{ q(instance.bitbucketDcClientSecret) }}
+      WOODPECKER_BITBUCKET_DC_URL: {{ q(instance.bitbucketDcUrl) }}
+      WOODPECKER_BITBUCKET_DC_GIT_USERNAME: {{ q(instance.bitbucketDcGitUsername) }}
+      WOODPECKER_BITBUCKET_DC_GIT_PASSWORD: {{ q(instance.bitbucketDcGitPassword) }}
+{% if instance.bitbucketDcScopeProjectAdmin is defined %}
+      WOODPECKER_BITBUCKET_DC_ENABLE_OAUTH2_SCOPE_PROJECT_ADMIN: {{ q(instance.bitbucketDcScopeProjectAdmin | string | lower) }}
+{% endif %}
 {% endif %}
       WOODPECKER_AGENT_SECRET: {{ q(instance.agentSecret) }}
       WOODPECKER_SERVER_CERT: {{ q(instance.sslCert) }}

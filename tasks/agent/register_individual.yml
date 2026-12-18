@@ -1,0 +1,99 @@
+# The shared-state primary serializes enrollment between controllers.
+- name: Resolve individual agent registration
+  vars:
+    _woodpecker_api_port: "{{ instance.port | default(woodpecker_server_https_port) | int }}"
+    _woodpecker_api_url: "{{ instance.public_url | default('https://' ~ instance.name ~ '.' ~ instance.domainName ~ (':' ~ _woodpecker_api_port if _woodpecker_api_port | int != 443 else '')) | regex_replace('/+$', '') }}"
+    _woodpecker_registration_key: "servers/{{ (instance.name ~ '.' ~ instance.domainName).rstrip('.') | lower }}/agents/{{ inventory_hostname }}/{{ instance.clientName }}"
+  block:
+    - name: Require a valid HTTPS API address
+      assert:
+        that:
+          - _woodpecker_api_url is match('^https://[^\\s]+$')
+
+    - name: Inspect shared registration state
+      dangherve.shared_state.record:
+        namespace: woodpecker
+        key: "{{ _woodpecker_registration_key }}"
+        action: status
+        sensitive: true
+      register: _woodpecker_registration_status
+      no_log: true
+
+    - name: Require a consistent shared registration primary
+      assert:
+        that:
+          - _woodpecker_registration_status.primary_available
+          - not _woodpecker_registration_status.replica_conflict
+          - not _woodpecker_registration_status.conflict
+          - not _woodpecker_registration_status.queued
+        fail_msg: Resolve the unavailable or conflicting shared-state registration before proceeding.
+
+    - name: Read saved individual agent registration
+      dangherve.shared_state.record:
+        namespace: woodpecker
+        key: "{{ _woodpecker_registration_key }}"
+        action: get
+        sensitive: true
+      register: _woodpecker_registration_read
+      no_log: true
+      when: _woodpecker_registration_status.revision is not none
+
+    - name: Decode saved registration
+      set_fact:
+        _woodpecker_registration: "{{ (_woodpecker_registration_read.value | from_json) if _woodpecker_registration_status.revision is not none else {} }}"
+        _woodpecker_registration_revision: "{{ _woodpecker_registration_read.revision if _woodpecker_registration_status.revision is not none else 0 }}"
+      no_log: true
+
+    - name: Refuse ambiguous or interrupted enrollment
+      assert:
+        that:
+          - _woodpecker_registration is mapping
+          - _woodpecker_registration == {} or _woodpecker_registration.state | default('') in ['registered', 'removed']
+          - _woodpecker_registration == {} or _woodpecker_registration.name | default('') == instance.agent_hostname
+        fail_msg: A previous registration is pending or has a different identity. Reconcile the shared record and server before retrying (see README-agent-configuration.md).
+
+    - name: Validate and verify a previously registered agent
+      when: _woodpecker_registration.state | default('') == 'registered'
+      block:
+        - name: Validate stored agent ID and token
+          assert:
+            that:
+              - _woodpecker_registration.id | string is match('^[1-9][0-9]*$')
+              - _woodpecker_registration.token is string
+              - _woodpecker_registration.token | length > 0
+          no_log: true
+
+        - name: Retrieve registered agent by ID
+          uri:
+            url: "{{ _woodpecker_api_url }}/api/agents/{{ _woodpecker_registration.id }}"
+            method: GET
+            headers:
+              Authorization: "Bearer {{ instance.api_token }}"
+            status_code: [200, 404]
+            follow_redirects: none
+            validate_certs: true
+            return_content: true
+          delegate_to: localhost
+          become: false
+          check_mode: false
+          register: _woodpecker_registered_agent
+          no_log: true
+
+        - name: Verify identity of existing remote registration
+          assert:
+            that:
+              - _woodpecker_registered_agent.json.id | int == _woodpecker_registration.id | int
+              - _woodpecker_registered_agent.json.name == _woodpecker_registration.name
+              - _woodpecker_registered_agent.json.token == _woodpecker_registration.token
+            fail_msg: Server registration no longer matches the saved record.
+          no_log: true
+          when: _woodpecker_registered_agent.status == 200
+
+    - name: Create missing individual registration
+      include_tasks: create_registration.yml
+      when: _woodpecker_registration.state | default('') != 'registered' or _woodpecker_registered_agent.status == 404
+
+    - name: Reuse persistent individual token
+      set_fact:
+        _woodpecker_individual_token: "{{ _woodpecker_registration.token }}"
+      no_log: true

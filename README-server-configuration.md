@@ -32,6 +32,26 @@ A server entry may override flags through server_reset. All destructive resets r
 
 Set the same woodpecker_version across all servers and agents. The default woodpecker_version: latest selects the latest stable release when the role runs. For controlled upgrades pin woodpecker_version to X.Y.Z. No automatic update service or timer is installed. Latest is resolved on the controller for each enabled host, independently of other hosts or play batches. Pinned versions skip GitHub release API calls. All three components on a host use its resolved exact release. Pin the same release on all hosts when exact cross-host version consistency is required. Native packages require Debian-family facts and a matching official DEB in checksums.txt. dpkg --print-architecture selects the host package architecture; APT handles dependency installation. ARM64 detection is supported but releases without ARM64 DEBs (including v3.21.0) fail with a clear message; no unverified tarball fallback. The role verifies SHA-256 checksums before installation. Downgrades require explicit woodpecker_allow_downgrade: true for DEBs; server DB migrations may not support downgrades. Back up before upgrading.
 
+## Supported forges
+
+Each server must define exactly one forge's credentials. GitHub and GitLab keep their existing settings; Bitbucket Cloud and Bitbucket Data Center/Server are now supported for both native and Docker deployment.
+
+Bitbucket Cloud (OAuth consumer key and secret):
+
+    bitbucketId: "{{ vault_bitbucket_client_id }}"
+    bitbucketSecret: "{{ vault_bitbucket_client_secret }}"
+
+Bitbucket Data Center/Server (experimental in upstream Woodpecker):
+
+    bitbucketDcUrl: https://bitbucket.example.org
+    bitbucketDcClientId: "{{ vault_bitbucket_dc_client_id }}"
+    bitbucketDcClientSecret: "{{ vault_bitbucket_dc_client_secret }}"
+    bitbucketDcGitUsername: woodpecker
+    bitbucketDcGitPassword: "{{ vault_bitbucket_dc_git_password }}"
+    bitbucketDcScopeProjectAdmin: true
+
+Use the Git service account required by the Data Center integration. The project-admin scope switch is optional; enable only when required. Configure OAuth and the callback URL using the server's public HTTPS URL followed by `/authorize` (see [Cloud](https://woodpecker-ci.org/docs/administration/configuration/forges/bitbucket) and [Data Center](https://woodpecker-ci.org/docs/administration/configuration/forges/bitbucket_datacenter)).
+
 ## Docker image builds
 
 Images are built when missing or when copying their Dockerfile reports a change. Otherwise, the existing image is reused. Docker may reuse cached layers during a build. Changes to other build context files or remote base images do not trigger a rebuild. If a build fails after copying the Dockerfile while an older image still exists, manually rebuild the image or make another Dockerfile change to trigger a retry. Dockerfile is now capitalized; the old lowercase file is not removed automatically. Files and images are prepared before starting agents, but already-running agents are not drained.

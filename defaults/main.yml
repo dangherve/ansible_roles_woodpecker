@@ -22,8 +22,10 @@ ciCli: false
 # server using managed PostgreSQL. Select only the entries to deploy on
 # each server host. The second entry uses different ports if both run on
 # one machine. Certificates must exist; keep all credentials in Ansible Vault.
-# TODO: automatic agentSecret generation depends on the external Ansible data
-# synchronization mechanism (see README). For now, specify it explicitly.
+# Explicit agentSecret takes precedence. For a new installation, omit it on
+# both server and agent inventory to generate one persistent value through
+# dangherve.shared_state (configured separately). Import existing secrets
+# before switching to automatic mode; see README-agent-configuration.md.
 #
 # woodpecker_servers:
 #   - name: ci
@@ -39,7 +41,7 @@ ciCli: false
 #     sslCert: /etc/letsencrypt/live/ci.example.org/fullchain.pem
 #     sslKey: /etc/letsencrypt/live/ci.example.org/privkey.pem
 #     adminUser: admin
-#     # Optional controller-only API token for removing registered agents:
+#     # Optional controller-only API token for automatic individual registration/removal:
 #     # api_token: "{{ vault_ci_api_token }}"
 #     database:
 #       driver: sqlite3
@@ -70,6 +72,19 @@ ciCli: false
 #       subnet: 172.29.11.0/24
 #       gateway: 172.29.11.1
 #
+# Alternative forges (choose exactly one forge per server, not in addition
+# to githubID/gitlabId and their secrets):
+# Bitbucket Cloud:
+#     bitbucketId: "{{ vault_bitbucket_client_id }}"
+#     bitbucketSecret: "{{ vault_bitbucket_client_secret }}"
+# Bitbucket Data Center/Server (experimental upstream):
+#     bitbucketDcUrl: https://bitbucket.example.org
+#     bitbucketDcClientId: "{{ vault_bitbucket_dc_client_id }}"
+#     bitbucketDcClientSecret: "{{ vault_bitbucket_dc_client_secret }}"
+#     bitbucketDcGitUsername: woodpecker
+#     bitbucketDcGitPassword: "{{ vault_bitbucket_dc_git_password }}"
+#     bitbucketDcScopeProjectAdmin: true  # optional
+#
 # Docker and a running PostgreSQL cluster are prerequisites for the second
 # example; see README-server-configuration.md for database setup.
 #
@@ -95,10 +110,10 @@ ciCli: false
 #
 # --- Agents ---
 # Agent-only hosts also need woodpecker_servers for the referenced names.
-# Define only name, domainName, rpcPort and agentSecret (shared registration)
+# Define name, domainName, rpcPort and optional agentSecret (shared mode)
 # there: do not distribute server OAuth or database credentials to agents.
-# Optional port/public_url and api_token are needed only for API-based removal
-# when the HTTPS address is nondefault or removal via the API is desired.
+# Optional port/public_url specify the HTTPS API address. api_token is needed
+# for automatic individual registration or API-based removal only.
 # Agent names refer to the server registry; ciServer may remain false.
 # Each backend creates an independent agent; instance distinguishes agents
 # using the same backend. The GPU label is for scheduling only.
@@ -129,7 +144,9 @@ ciCli: false
 #         agent_token: "{{ vault_ci2_docker_token }}"
 #         state: present
 #
-# The individual token must be created on the server first.
+# For automatic individual registration, omit agent_token and provide
+# api_token in the referenced server registry (or agent override). The
+# role uses dangherve.shared_state to persist the individual token and ID.
 # To use shared registration instead, omit registration and agent_token.
 # See README-agent-configuration.md for states, labels, and account options.
 #
