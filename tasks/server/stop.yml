@@ -1,0 +1,27 @@
+- name: Stop server before confirmed reset
+  community.docker.docker_compose_v2:
+    project_name: "{{ instance.name }}"
+    project_src: "{{ instance._config_dir }}"
+    files: [docker-compose.yml]
+    pull: never
+    state: stopped
+  when:
+    - instance.install_method == 'docker'
+    - instance._reset.database or instance._reset.server_data or instance._reset.logs
+
+- name: Stop existing native server before confirmed reset
+  when:
+    - instance.install_method == 'native'
+    - instance._reset.database or instance._reset.server_data or instance._reset.logs
+  block:
+    - name: Inspect named service before reset
+      stat:
+        path: "/etc/systemd/system/{{ instance.name }}-woodpecker-server.service"
+        follow: false
+      register: _woodpecker_native_service_exists
+
+    - name: Stop native service before removing data
+      systemd_service:
+        name: "{{ instance.name }}-woodpecker-server.service"
+        state: stopped
+      when: _woodpecker_native_service_exists.stat.exists

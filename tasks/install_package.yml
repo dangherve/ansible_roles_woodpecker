@@ -1,0 +1,24 @@
+- name: Validate native package requirements
+  assert:
+    that:
+      - _woodpecker_arch | default('') in ['amd64', 'arm64']
+      - woodpecker_allow_downgrade is boolean
+    fail_msg: Native packages require a supported Debian-family AMD64 or ARM64 host with facts gathered and a boolean woodpecker_allow_downgrade.
+
+- name: Resolve native package download
+  vars:
+    _woodpecker_package_file: "woodpecker-{{ woodpecker_package_component }}_{{ _woodpecker_version }}_{{ _woodpecker_arch }}.deb"
+  block:
+    - name: Download verified native package
+      get_url:
+        url: "{{ _woodpecker_release_url }}/{{ _woodpecker_package_file }}"
+        dest: "/root/{{ _woodpecker_package_file }}"
+        checksum: "sha256:{{ _woodpecker_release_url }}/checksums.txt"
+        mode: '0644'
+
+    - name: Install verified package
+      apt:
+        deb: "/root/{{ _woodpecker_package_file }}"
+        policy_rc_d: 101
+        allow_downgrade: "{{ woodpecker_allow_downgrade }}"
+      register: _woodpecker_package_result

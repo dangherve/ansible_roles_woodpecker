@@ -1,0 +1,82 @@
+- name: Inspect local registration identity
+  stat:
+    path: "{{ [_woodpecker_config, 'registration', 'agent.conf'] | path_join }}"
+    follow: false
+  register: _woodpecker_registration_file
+
+- name: Remove existing registration through Woodpecker API
+  when: _woodpecker_registration_file.stat.exists
+  vars:
+    _woodpecker_api_port: "{{ instance.port | default(woodpecker_server_https_port) | int }}"
+    _woodpecker_api_url: "{{ instance.public_url | default('https://' ~ instance.name ~ '.' ~ instance.domainName ~ (':' ~ _woodpecker_api_port if _woodpecker_api_port | int != 443 else '')) | regex_replace('/+$', '') }}"
+    _woodpecker_registered_id: "{{ (_woodpecker_registration_info.results[0].content | b64decode | from_json).agent_id }}"
+    _woodpecker_registered_name: "{{ (_woodpecker_registration_info.results[1].content | b64decode | regex_findall('(?m)^WOODPECKER_HOSTNAME=(.+)$') | first) | from_json }}"
+    _woodpecker_registered_server: "{{ (_woodpecker_registration_info.results[1].content | b64decode | regex_findall('(?m)^WOODPECKER_SERVER=(.+)$') | first) | from_json }}"
+    _woodpecker_expected_server: "{{ instance.name ~ '.' ~ instance.domainName ~ ':' ~ (instance.rpcPort | default(woodpecker_server_grpc_port)) }}"
+  block:
+    - name: Require a regular registration file
+      assert:
+        that:
+          - _woodpecker_registration_file.stat.isreg | default(false)
+          - not (_woodpecker_registration_file.stat.islnk | default(false))
+
+    - name: Read registration ID and deployed agent settings
+      slurp:
+        src: "{{ item }}"
+      loop:
+        - "{{ [_woodpecker_config, 'registration', 'agent.conf'] | path_join }}"
+        - "{{ [_woodpecker_config, 'agent.env'] | path_join }}"
+      register: _woodpecker_registration_info
+      no_log: true
+
+    - name: Validate registration identity and HTTPS server target
+      assert:
+        that:
+          - _woodpecker_registered_id | string is match('^[1-9][0-9]*$')
+          - _woodpecker_registered_server == _woodpecker_expected_server
+          - _woodpecker_api_url is match('^https://[^\\s]+$')
+        fail_msg: Registration or server address does not match the managed agent.
+
+    - name: Retrieve the registered agent
+      uri:
+        url: "{{ _woodpecker_api_url }}/api/agents/{{ _woodpecker_registered_id }}"
+        method: GET
+        headers:
+          Authorization: "Bearer {{ instance.api_token }}"
+        status_code: [200, 404]
+        follow_redirects: none
+        validate_certs: true
+        return_content: true
+      delegate_to: localhost
+      become: false
+      register: _woodpecker_remote_agent
+      no_log: true
+
+    - name: Verify the remote record belongs to the deployed agent
+      assert:
+        that:
+          - _woodpecker_remote_agent.json.id | int == _woodpecker_registered_id | int
+          - _woodpecker_remote_agent.json.name == _woodpecker_registered_name
+        fail_msg: Remote registration does not match the deployed agent; remove it manually.
+      when: _woodpecker_remote_agent.status == 200
+
+    - name: Delete the matched agent from the server
+      uri:
+        url: "{{ _woodpecker_api_url }}/api/agents/{{ _woodpecker_registered_id }}"
+        method: DELETE
+        headers:
+          Authorization: "Bearer {{ instance.api_token }}"
+        status_code: [200, 204, 404]
+        follow_redirects: none
+        validate_certs: true
+      delegate_to: localhost
+      become: false
+      no_log: true
+      register: _woodpecker_api_delete
+      changed_when: _woodpecker_api_delete.status != 404
+      when: _woodpecker_remote_agent.status == 200
+
+    - name: Remove local registration after remote deletion or confirmed absence
+      file:
+        path: "{{ [_woodpecker_config, 'registration', 'agent.conf'] | path_join }}"
+        state: absent

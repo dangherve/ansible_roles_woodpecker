@@ -1,1 +1,262 @@
 woodpecker_config_dir: "/etc/woodpecker/"
+
+# Optional existing Unix group for trusted administrators to inspect configuration.
+# Server environment/Compose files contain credentials; group members can read them.
+# Per-agent secret, registration and workflow files remain privately accessible.
+woodpecker_admin_group: null
+
+# Component selection: only the YAML boolean true enables deployment.
+# Omitted, false or null values leave the component unmanaged.
+ciServer: false
+ciAgent: false
+ciCli: false
+
+# Inventory examples (copy the relevant sections to group_vars or host_vars).
+# These are examples only; uncommenting them here is not required.
+# Set ciServer: true on server hosts, ciAgent: true on agent hosts, and
+# ciCli: true on hosts that need the CLI. Both server and agent may be enabled
+# on the same machine. Define woodpecker_servers explicitly wherever used.
+#
+# --- Servers ---
+# Example with a native GitHub server using SQLite and a Docker GitLab
+# server using managed PostgreSQL. Select only the entries to deploy on
+# each server host. The second entry uses different ports if both run on
+# one machine. Certificates must exist; keep all credentials in Ansible Vault.
+# TODO: automatic agentSecret generation depends on the external Ansible data
+# synchronization mechanism (see README). For now, specify it explicitly.
+#
+# woodpecker_servers:
+#   - name: ci
+#     domainName: example.org
+#     install_method: native
+#     port: 443
+#     rpcPort: 9000
+#     http_port: 8000
+#     http_listen_address: 127.0.0.1
+#     agentSecret: "{{ vault_ci_agent_secret }}"
+#     githubID: "{{ vault_ci_github_id }}"
+#     githubSecret: "{{ vault_ci_github_secret }}"
+#     sslCert: /etc/letsencrypt/live/ci.example.org/fullchain.pem
+#     sslKey: /etc/letsencrypt/live/ci.example.org/privkey.pem
+#     adminUser: admin
+#     # Optional controller-only API token for removing registered agents:
+#     # api_token: "{{ vault_ci_api_token }}"
+#     database:
+#       driver: sqlite3
+#     backup:
+#       enabled: true
+#
+#   - name: ci2
+#     domainName: example.org
+#     install_method: docker
+#     port: 8443
+#     rpcPort: 9001
+#     agentSecret: "{{ vault_ci2_agent_secret }}"
+#     gitLabServer: https://gitlab.example.org
+#     gitlabId: "{{ vault_ci2_gitlab_id }}"
+#     gitlabSecret: "{{ vault_ci2_gitlab_secret }}"
+#     sslCert: /etc/letsencrypt/live/ci2.example.org/fullchain.pem
+#     sslKey: /etc/letsencrypt/live/ci2.example.org/privkey.pem
+#     database:
+#       driver: postgres
+#       managed: true
+#       host: host.docker.internal
+#       port: 5432
+#       name: woodpecker_ci2
+#       user: woodpecker_ci2
+#       password: "{{ vault_ci2_db_password }}"
+#     network:
+#       name: woodpecker_ci2
+#       subnet: 172.29.11.0/24
+#       gateway: 172.29.11.1
+#
+# Docker and a running PostgreSQL cluster are prerequisites for the second
+# example; see README-server-configuration.md for database setup.
+#
+# Alternative PostgreSQL configuration on a separate host:
+# Replace the database dictionary above with this one as needed.
+# database:
+#   driver: postgres
+#   managed: true
+#   host: db.example.org
+#   port: 5432
+#   name: woodpecker_ci2
+#   user: woodpecker_ci2
+#   password: "{{ vault_ci2_db_password }}"
+#   hba_address: 192.0.2.10/32
+#   sslmode: verify-full
+# host is both the database address and the Ansible delegation target.
+# It must be resolvable by Woodpecker and accessible to Ansible.
+# hba_address is the Woodpecker
+# host's source IP/CIDR as seen by PostgreSQL (including Docker NAT).
+# PostgreSQL must already listen on an accessible interface. Configure TLS,
+# trusted CA certificates and firewall rules independently as required.
+# Set managed: false to use an independently provisioned database.
+#
+# --- Agents ---
+# Agent-only hosts also need woodpecker_servers for the referenced names.
+# Define only name, domainName, rpcPort and agentSecret (shared registration)
+# there: do not distribute server OAuth or database credentials to agents.
+# Optional port/public_url and api_token are needed only for API-based removal
+# when the HTTPS address is nondefault or removal via the API is desired.
+# Agent names refer to the server registry; ciServer may remain false.
+# Each backend creates an independent agent; instance distinguishes agents
+# using the same backend. The GPU label is for scheduling only.
+#
+# woodpecker_agents:
+#   - name: ci
+#     backends:
+#       - name: docker
+#         max_workflows: 4
+#         labels:
+#           purpose: build
+#         docker_volumes:
+#           - /etc/timezone:/etc/timezone:ro
+#
+#       - name: local
+#         max_workflows: 2
+#
+#       - name: docker
+#         instance: gpu
+#         max_workflows: 1
+#         labels:
+#           gpu: nvidia
+#
+#   - name: ci2
+#     backends:
+#       - name: docker
+#         registration: individual
+#         agent_token: "{{ vault_ci2_docker_token }}"
+#         state: present
+#
+# The individual token must be created on the server first.
+# To use shared registration instead, omit registration and agent_token.
+# See README-agent-configuration.md for states, labels, and account options.
+#
+# --- Additional files on agent hosts (optional) ---
+# woodpecker_agent_files:
+#   - src: builder.conf
+#     path: /etc/builder.conf
+#     mode: '0644'
+#
+# --- Custom Docker images on agent hosts (optional) ---
+# woodpecker_agent_images:
+#   - name: my-builder
+#     tag: latest
+#     path: /opt/docker/builder
+#     dockerfile: Dockerfile.builder
+#
+# Images are built if missing or if the copied Dockerfile changes.
+# src and dockerfile refer to files available to the Ansible controller.
+#
+# woodpecker_agents must be declared explicitly on agent hosts.
+# Reusable agent configurations. Profiles are optional and do not create
+# agents unless selected in woodpecker_agents.
+# Example (replace the empty dictionary below to enable these definitions):
+# woodpecker_agent_profiles:
+#   builder:
+#     backends:
+#       - name: docker
+#         instance: build
+#         max_workflows: 4
+#         labels:
+#           purpose: build
+#   tester:
+#     backends:
+#       - name: docker
+#         instance: test
+#         labels:
+#           purpose: test
+#   builderWithGPU:
+#     backends:
+#       - name: docker
+#         instance: gpu
+#         labels:
+#           purpose: build
+#           gpu: nvidia
+# The GPU label is for scheduling only; configure GPU access separately.
+#
+# Alternative profile-based selection in host_vars (creates ci_docker_build):
+# Replace the direct ci agent definition above rather than duplicate it.
+# woodpecker_agents:
+#   - name: ci
+#     profile: builder
+woodpecker_agent_profiles: {}
+
+# Optional profile used when an agent entry does not specify one.
+woodpecker_agent_default_profile: null
+woodpecker_agent_work_dir: /var/lib/woodpecker
+woodpecker_agent_systemd_defaults:
+  restart: always
+  restart_sec: 10
+  timeout_stop_sec: 60
+
+woodpecker_agent_defaults:
+  max_workflows: 1
+  grpc_secure: false
+  grpc_skip_verify: false
+  state: present
+  manage_account: true
+  registration: shared
+
+woodpecker_agent_backend_defaults:
+  docker:
+    supplementary_groups: [docker]
+  local:
+    label: "!backend=local"
+  kubernetes: {}
+
+# Optional explicit healthcheck_port overrides the deterministic default.
+woodpecker_agent_healthcheck_port_base: 4001
+woodpecker_agent_healthcheck_port_count: 999
+
+# Destructive maintenance options. All are disabled by default.
+# Set only the flags you need, plus confirm: true. For a complete reset,
+# enable all applicable flags. Back up first and clear the flags after the run.
+woodpecker_reset:
+  # Drop/recreate the managed PostgreSQL database, or remove the SQLite database.
+  # Unmanaged PostgreSQL/MariaDB databases cannot be reset by this role.
+  database: false
+  # Delete the persistent server data directory (including SQLite, if used).
+  # SQLite also requires database: true before this directory can be deleted.
+  server_data: false
+  # Delete the configured server log file. Requires a configured logFile.
+  logs: false
+  # Delete the local agent registration file; does not remove remote registrations
+  # or delete agent workspaces, credentials or service accounts.
+  agent_registration: false
+  # Explicit authorization for destructive operations; does not select a reset.
+  confirm: false
+
+# Latest stable release on each role execution, or pin an exact version.
+woodpecker_version: latest
+woodpecker_allow_downgrade: false
+# Native server is the default; override install_method: docker per server.
+woodpecker_server_install_method: native
+
+# Standard listener ports; override port, rpcPort or http_port per server.
+woodpecker_server_https_port: 443
+woodpecker_server_grpc_port: 9000
+woodpecker_server_http_port: 8000
+
+# Docker server only.
+woodpecker_server_image: woodpeckerci/woodpecker-server
+
+woodpecker_docker_network:
+  name: woodpecker
+  subnet: 172.29.10.0/24
+  gateway: 172.29.10.1
+
+# Optional event-driven backup. No periodic job is installed.
+woodpecker_backup:
+  enabled: false
+  before_upgrade: true
+  before_downgrade: true
+  before_reset: true
+  request: false
+  directory: /var/backups/woodpecker
+  retention_days: 30
+  retention_count: 5
+
+# Optional common persistent server data root. Null retains existing /var/<name>-server paths.
+woodpecker_server_data_dir: null

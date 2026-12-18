@@ -1,0 +1,8 @@
+- name: Install server from selected release
+  import_tasks: ../install_package.yml
+  vars:
+    woodpecker_package_component: server
+
+- name: Remember server package result
+  set_fact:
+    _woodpecker_server_package: "{{ _woodpecker_package_result }}"

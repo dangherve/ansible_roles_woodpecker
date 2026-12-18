@@ -1,0 +1,83 @@
+- name: Prepare server configuration directories
+  import_tasks: directories.yml
+
+- name: Stop native server before maintenance
+  import_tasks: stop.yml
+
+- name: Apply confirmed server file resets
+  import_tasks: reset.yml
+
+- name: Provision database and authentication before starting server
+  include_tasks:
+    file: database.yml
+    apply:
+      tags: [server]
+  when: instance._db.driver == 'postgres' and instance._db.managed
+
+- name: Create dedicated native server group
+  group:
+    name: "{{ instance._account }}"
+    system: true
+    state: present
+
+- name: Create dedicated native server account
+  user:
+    name: "{{ instance._account }}"
+    group: "{{ instance._account }}"
+    home: "{{ instance._data_dir }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+    state: present
+
+- name: Create private native server data directory
+  file:
+    path: "{{ instance._data_dir }}"
+    state: directory
+    owner: "{{ instance._account }}"
+    group: "{{ instance._account }}"
+    mode: '0700'
+
+- name: Create private log directory when requested
+  file:
+    path: "{{ instance._data_dir }}/logs"
+    state: directory
+    mode: '0700'
+  become: true
+  become_user: "{{ instance._account }}"
+  when: instance.logFile is defined
+
+- name: Generate private native server environment
+  template:
+    src: woodpecker-server.env.j2
+    dest: "{{ instance._config_dir }}/server.env"
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0640' if woodpecker_admin_group | default(false, true) else '0600' }}"
+  register: _woodpecker_server_environment
+  no_log: true
+  diff: false
+
+- name: Generate named native server service
+  template:
+    src: woodpecker-server.service.j2
+    dest: "/etc/systemd/system/{{ instance.name }}-woodpecker-server.service"
+    owner: root
+    group: root
+    mode: '0644'
+  register: _woodpecker_server_unit
+
+- name: Start or restart native server
+  systemd_service:
+    name: "{{ instance.name }}-woodpecker-server.service"
+    daemon_reload: "{{ _woodpecker_server_unit.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if (_woodpecker_server_environment.changed or _woodpecker_server_unit.changed or _woodpecker_server_package.changed | default(false)) else 'started' }}"
+
+- name: Record deployed native version
+  copy:
+    content: "{{ _woodpecker_version }}\n"
+    dest: "{{ instance._config_dir }}/version"
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0640' if woodpecker_admin_group | default(false, true) else '0600' }}"

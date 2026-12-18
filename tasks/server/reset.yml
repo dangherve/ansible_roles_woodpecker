@@ -1,0 +1,21 @@
+- name: Remove server data if requested
+  file:
+    path: "{{ instance._data_dir }}"
+    state: absent
+  when: instance._reset.server_data
+
+- name: Reset SQLite database and sidecar files
+  file:
+    path: "{{ [instance._data_dir, item] | path_join }}"
+    state: absent
+  loop: [woodpecker.sqlite, woodpecker.sqlite-wal, woodpecker.sqlite-shm, woodpecker.sqlite-journal]
+  when:
+    - instance._db.driver in ['sqlite3', 'sqlite']
+    - instance._reset.database
+    - not instance._reset.server_data
+
+- name: Remove server log if requested
+  file:
+    path: "{{ (instance._data_dir ~ '/logs/' if instance.install_method == 'native' else '/var/log/woodpecker/') ~ instance.logFile }}"
+    state: absent
+  when: instance._reset.logs

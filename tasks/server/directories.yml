@@ -1,0 +1,10 @@
+- name: Create private server configuration directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0750' if woodpecker_admin_group | default(false, true) else '0700' }}"
+  loop:
+    - "{{ [woodpecker_config_dir, 'servers'] | path_join }}"
+    - "{{ instance._config_dir }}"

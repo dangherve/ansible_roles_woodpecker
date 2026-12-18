@@ -1,1 +1,78 @@
 Ansible role to deploy woodpecker
+
+Task organization:
+  tasks/agent/  Agent preparation, packages, accounts, services and images
+  tasks/server/ Server preparation, native/Docker deployment, database and backup
+  tasks/cli/    CLI package installation
+  tasks/       Shared validation, configuration root, reset, version and package tasks
+
+Component tags: agent, server, cli. The root tasks/main.yml imports each component
+main.yml once. The root first validates the selected component switches via validate.yml, then
+runs shared reset, version and package initialization and conditionally imports each
+enabled component. Component entry points prepare their own configuration
+before deployment. When multiple components are enabled, they are managed sequentially
+(server, agent, CLI); a later component's invalid configuration does not roll back
+an earlier deployment. Server and agent preparation are independent.
+Both server and agent deployments call the shared config_root.yml task before
+writing configuration. By default the root is 0711, the servers directory 0700,
+and agent configuration directories have dedicated groups and private permissions.
+Set woodpecker_admin_group to an existing trusted Unix group to enable read-only
+configuration access, including server credentials. Agent credential, registration,
+and data permissions remain private. Do not add service accounts to this group.
+Apply the role to all affected components to change or revoke group access.
+The role manages only the current directory layout; administrators must secure
+or remove unrelated files before using a traversable shared root.
+Shared package preparation runs once per host before component deployment.
+Debian architecture detection is skipped on Docker-only server hosts and
+non-Debian hosts. When agents are enabled, preparation can run even if the
+normalized agent list later requires no package. Only components requiring a
+native package call install_package.yml; server backups still precede installation.
+Native server deployment is the default; choose install_method: docker on containerized servers.
+
+Inventory variables (see commented examples in defaults/main.yml):
+  woodpecker_servers      Server registry (also required for agent hosts)
+  woodpecker_agents       Agent definitions referencing the server registry
+  woodpecker_agent_files  Optional files copied to agent hosts
+  woodpecker_agent_images Optional Docker images built on agent hosts
+
+Component switches:
+  ciServer: false
+  ciAgent: false
+  ciCli: false
+
+Only the YAML boolean true enables a component. False, null, and undefined
+mean no deployment; quoted strings and numbers are rejected on the selected
+component. For CLI overrides, use JSON extra vars, e.g.
+  ansible-playbook site.yml --tags agent -e '{"ciAgent": true}'
+Disabled components do not prepare inventory, install packages, or manage
+services. Shared version/reset tasks are skipped when no component is enabled.
+A false switch does not stop or remove an existing service.
+
+Deployment assumptions:
+  The inventory is authoritative. The role does not discover other installation
+  methods, old configurations, service units or previous persistent data paths.
+  Stop competing services and prepare the selected data directory before
+  deployment. Switching methods or database settings is manual. Back up first.
+  Configuration validation, package checksums, reset confirmation, private
+  permissions and protections for explicitly removed agent units remain mandatory.
+  Standalone regression tests under tests/ are never run during deployment.
+
+Version selection: woodpecker_version defaults to latest; pin X.Y.Z to deploy a
+specific release. Latest is resolved on the controller per enabled host; a pinned
+version requires no release lookup. Updates occur when the role runs, not on a
+background timer.
+Native DEB downgrades remain disabled unless woodpecker_allow_downgrade is true.
+Check mode is best-effort: standard modules handle simulation, read-only
+queries can run, and custom backups and PostgreSQL reloads are skipped. A
+complete first installation in check mode is not guaranteed.
+
+TODO (blocked by external Ansible data synchronization):
+  - Automatic shared agentSecret generation when omitted. Generate one secure
+    random secret per Woodpecker server on the Ansible controller and persist
+    it in the shared, protected Ansible data store. Reuse it across server and
+    agent deployments, independent playbook runs and different controllers.
+    Explicit agentSecret values must take precedence; never regenerate a
+    secret on each run. Keep secrets out of Git and task logs.
+    Implement only once the external Ansible data synchronization mechanism
+    is configured and available. Synchronization itself remains outside this role.
+    Until then, continue to supply agentSecret explicitly for shared mode.

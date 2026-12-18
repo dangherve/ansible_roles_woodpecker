@@ -1,0 +1,80 @@
+# Run as root or with --become. Uses a temporary fixture, not the live role directory.
+- name: Verify shared directory protection without agent or server inventory
+  hosts: localhost
+  gather_facts: false
+  become: true
+  tasks:
+    - name: Create temporary configuration fixture
+      tempfile:
+        state: directory
+        prefix: woodpecker-permissions-
+      register: _woodpecker_test_root
+
+    - name: Test shared root permissions
+      vars:
+        woodpecker_config_dir: "{{ _woodpecker_test_root.path }}/config"
+      block:
+        - name: Create fixture directories
+          file:
+            path: "{{ item.path }}"
+            state: directory
+            owner: root
+            group: root
+            mode: "{{ item.mode }}"
+          loop:
+            - {path: "{{ woodpecker_config_dir }}", mode: '0700'}
+            - {path: "{{ woodpecker_config_dir }}/servers", mode: '0755'}
+            - {path: "{{ woodpecker_config_dir }}/agents", mode: '0711'}
+            - {path: "{{ woodpecker_config_dir }}/agents/example", mode: '0710'}
+            - {path: "{{ woodpecker_config_dir }}/agents/example/registration", mode: '0700'}
+
+        - name: Apply shared protection twice
+          include_tasks: ../tasks/config_root.yml
+          loop: [1, 2]
+          loop_control:
+            loop_var: _woodpecker_test_iteration
+
+        - name: Inspect directory and file permissions
+          stat:
+            path: "{{ item.path }}"
+          register: _woodpecker_test_modes
+          loop:
+            - {path: "{{ woodpecker_config_dir }}", mode: '0711'}
+            - {path: "{{ woodpecker_config_dir }}/servers", mode: '0700'}
+            - {path: "{{ woodpecker_config_dir }}/agents", mode: '0711'}
+            - {path: "{{ woodpecker_config_dir }}/agents/example", mode: '0710'}
+            - {path: "{{ woodpecker_config_dir }}/agents/example/registration", mode: '0700'}
+
+        - name: Verify expected permissions
+          assert:
+            that:
+              - item.stat.mode == item.item.mode
+          loop: "{{ _woodpecker_test_modes.results }}"
+          loop_control:
+            label: "{{ item.item.path }}"
+        - name: Apply optional administrator group permissions
+          include_tasks: ../tasks/config_root.yml
+          vars:
+            woodpecker_admin_group: root
+
+        - name: Inspect optional administrator group permissions
+          stat:
+            path: "{{ item.path }}"
+          register: _woodpecker_test_admin_modes
+          loop:
+            - {path: "{{ woodpecker_config_dir }}", mode: '0751'}
+            - {path: "{{ woodpecker_config_dir }}/servers", mode: '0750'}
+
+        - name: Verify optional administrator group permissions
+          assert:
+            that:
+              - item.stat.mode == item.item.mode
+              - item.stat.gr_name == 'root'
+          loop: "{{ _woodpecker_test_admin_modes.results }}"
+          loop_control:
+            label: "{{ item.item.path }}"
+      always:
+        - name: Remove temporary fixture
+          file:
+            path: "{{ _woodpecker_test_root.path }}"
+            state: absent

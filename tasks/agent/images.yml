@@ -1,0 +1,26 @@
+- name: Validate image build options
+  assert:
+    that:
+      - image.path is match('^/')
+      - image.name | length > 0
+      - image.tag is not defined or ':' not in image.name.split('/')[-1]
+      - image.path != woodpecker_config_dir
+
+- name: Create build directory
+  file:
+    path: "{{ image.path }}"
+    state: directory
+
+- name: Copy Dockerfile
+  copy:
+    src: "{{ image.dockerfile }}"
+    dest: "{{ [image.path, 'Dockerfile'] | path_join }}"
+    mode: '0644'
+  register: _woodpecker_dockerfile
+
+- name: Build Docker image
+  community.docker.docker_image_build:
+    name: "{{ image.name if ':' in image.name.split('/')[-1] else image.name ~ ':' ~ (image.tag | default('latest')) }}"
+    path: "{{ image.path }}"
+    dockerfile: Dockerfile
+    rebuild: "{{ 'always' if _woodpecker_dockerfile.changed else 'never' }}"

@@ -1,0 +1,7 @@
+- name: Stop agent when requested or before resetting registration
+  systemd_service:
+    name: "{{ _woodpecker_service }}"
+    daemon_reload: "{{ _woodpecker_unit_changed.changed }}"
+    state: stopped
+    enabled: "{{ instance.state == 'present' }}"
+  when: instance.state == 'stopped' or _woodpecker_reset.agent_registration

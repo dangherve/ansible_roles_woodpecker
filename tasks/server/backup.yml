@@ -1,0 +1,46 @@
+- name: Resolve backup policy
+  set_fact:
+    _woodpecker_backup_policy: "{{ {'enabled': false, 'before_upgrade': true, 'before_downgrade': true, 'before_reset': true, 'request': false, 'directory': '/var/backups/woodpecker', 'retention_days': 30, 'retention_count': 5} | combine(woodpecker_backup) | combine(instance.backup | default({})) }}"
+  no_log: true
+
+- name: Execute enabled backup policy
+  when: _woodpecker_backup_policy.enabled and not ansible_check_mode
+  block:
+    - name: Allocate protected temporary input file
+      tempfile:
+        state: file
+        suffix: .woodpecker-backup.json
+      register: _woodpecker_backup_input
+      changed_when: false
+
+    - name: Write private backup connection and policy
+      copy:
+        dest: "{{ _woodpecker_backup_input.path }}"
+        content: "{{ {'server': instance.name, 'db': instance._db | combine({'_remote': instance._db_delegate != inventory_hostname}), 'policy': _woodpecker_backup_policy, 'reset': instance._reset, 'install_method': instance.install_method, 'desired_image': ('native:v' if instance.install_method == 'native' else woodpecker_server_image ~ ':v') ~ _woodpecker_version, 'data_dir': instance._data_dir, 'config_dir': woodpecker_config_dir, 'work_dir': woodpecker_agent_work_dir} | to_json }}"
+        owner: root
+        group: root
+        mode: '0600'
+      no_log: true
+      diff: false
+      changed_when: false
+
+    - name: Verify and create backup before any server change
+      script: "{{ (role_path ~ '/files/backup.py') | quote }} {{ _woodpecker_backup_input.path | quote }}"
+      args:
+        executable: python3
+      register: _woodpecker_backup_result
+      no_log: true
+      changed_when: "'BACKUP_CREATED' in _woodpecker_backup_result.stdout"
+
+    - name: Report safe backup outcome
+      debug:
+        msg: "{{ 'Verified database backup created' if _woodpecker_backup_result.changed else 'No database backup required' }}"
+
+  always:
+    - name: Remove private temporary backup input
+      file:
+        path: "{{ _woodpecker_backup_input.path }}"
+        state: absent
+      when: _woodpecker_backup_input.path is defined
+      changed_when: false
+      no_log: true

@@ -1,0 +1,35 @@
+- name: Prepare Woodpecker server configurations
+  import_tasks: prepare.yml
+
+- name: Protect shared configuration root for server deployment
+  import_tasks: ../config_root.yml
+  when: _woodpecker_servers | length > 0
+
+- name: Validate and back up every server before changing packages or services
+  include_tasks:
+    file: preflight.yml
+    apply:
+      tags: [server]
+  loop: "{{ _woodpecker_servers }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.name }}"
+  no_log: true
+
+- name: Install shared native server binary
+  include_tasks:
+    file: install.yml
+    apply:
+      tags: [server]
+  when: _woodpecker_servers | selectattr('install_method', 'equalto', 'native') | list | length > 0
+
+- name: Configure each Woodpecker server
+  include_tasks:
+    file: "{{ instance.install_method }}.yml"
+    apply:
+      tags: [server]
+  no_log: true
+  loop: "{{ _woodpecker_servers }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.name }}"

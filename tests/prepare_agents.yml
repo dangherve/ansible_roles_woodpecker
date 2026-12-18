@@ -1,0 +1,108 @@
+- name: Verify new inventory format without deployment
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../defaults/main.yml
+  vars:
+    woodpecker_servers:
+      - {name: ci, domainName: example.invalid, rpcPort: 9000, agentSecret: test-only}
+      - {name: ci2, domainName: example.invalid, rpcPort: 9001, agentSecret: test-only}
+    woodpecker_agent_profiles:
+      standard:
+        backends:
+          - {name: docker, max_workflows: 2}
+          - local
+    woodpecker_agents:
+      - name: ci
+        profile: standard
+        backends:
+          - {name: docker, max_workflows: 5, healthcheck_port: 4001}
+          - {name: local, healthcheck_port: 4002}
+      - name: ci2
+        backends:
+          - {name: docker, clientName: custom_build, healthcheck_port: 4003, state: stopped}
+          - {name: local, state: absent}
+  tasks:
+    - import_tasks: ../tasks/agent/prepare.yml
+
+    - name: Check profile expansion and states
+      assert:
+        that:
+          - _woodpecker_agents | map(attribute='clientName') | list == ['ci_docker', 'ci_local', 'custom_build', 'ci2_local']
+          - _woodpecker_agents[0].max_workflows == 5
+          - "'!backend=local' in _woodpecker_agents[1].label"
+          - "'hostname=localhost' in _woodpecker_agents[0].label"
+          - _woodpecker_agents[0].user != _woodpecker_agents[1].user
+          - _woodpecker_agents[2].state == 'stopped'
+          - _woodpecker_agents[3].state == 'absent'
+
+    - name: Verify one definition expands to multiple servers
+      include_tasks: ../tasks/agent/prepare.yml
+      vars:
+        woodpecker_agents:
+          - servers: [ci, ci2]
+            backends: [docker, local]
+
+    - name: Check multiple-server expansion
+      assert:
+        that:
+          - _woodpecker_agents | map(attribute='clientName') | list == ['ci_docker', 'ci_local', 'ci2_docker', 'ci2_local']
+
+    - name: Save deterministic port mapping
+      set_fact:
+        _first_ports: "{{ dict((_woodpecker_agents | map(attribute='clientName') | list) | zip(_woodpecker_agents | map(attribute='healthcheck_port') | list)) }}"
+
+    - name: Reverse server and backend order
+      include_tasks: ../tasks/agent/prepare.yml
+      vars:
+        woodpecker_agents:
+          - servers: [ci2, ci]
+            backends: [local, docker]
+
+    - name: Confirm stable ports
+      assert:
+        that:
+          - _first_ports == dict((_woodpecker_agents | map(attribute='clientName') | list) | zip(_woodpecker_agents | map(attribute='healthcheck_port') | list))
+
+    - name: Expand named and unnamed instances with profile overrides
+      include_tasks: ../tasks/agent/prepare.yml
+      vars:
+        woodpecker_agent_profiles:
+          multiple:
+            backends:
+              - docker
+              - local
+              - name: local
+                instance: deploy
+                labels:
+                  purpose: deploy
+                  region: ca
+              - name: local
+                instance: build
+        woodpecker_agents:
+          - name: ci
+            profile: multiple
+            backends:
+              - name: local
+                instance: deploy
+                max_workflows: 3
+                labels:
+                  region: fr
+              - name: local
+                instance: build
+                enabled: false
+          - name: ci2
+
+    - name: Verify independent names, labels and default capacity
+      assert:
+        that:
+          - _woodpecker_agents | map(attribute='clientName') | list == ['ci_docker', 'ci_local', 'ci_local_deploy', 'ci2_docker']
+          - _woodpecker_agents | map(attribute='max_workflows') | list == [1, 1, 3, 1]
+          - "'purpose=deploy' in _woodpecker_agents[2].label"
+          - "'region=fr' in _woodpecker_agents[2].label"
+          - "'!backend=local' in _woodpecker_agents[2].label"
+          - "'purpose=deploy' not in _woodpecker_agents[1].label"
+          - _woodpecker_agents[1].user != _woodpecker_agents[2].user
+          - _woodpecker_agents[2].agent_hostname == 'localhost_local_deploy'
+          - _woodpecker_agents[0].agent_hostname == _woodpecker_agents[3].agent_hostname
+          - _woodpecker_agents[1].healthcheck_port == _first_ports['ci_local']

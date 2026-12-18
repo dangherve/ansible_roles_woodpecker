@@ -1,0 +1,46 @@
+- name: Prepare server configuration directories
+  import_tasks: directories.yml
+
+- name: Prepare dedicated Docker network
+  import_tasks: network.yml
+
+- name: Generate protected Compose configuration
+  template:
+    src: server_docker-compose.yml.j2
+    dest: "{{ [instance._config_dir, 'docker-compose.yml'] | path_join }}"
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0640' if woodpecker_admin_group | default(false, true) else '0600' }}"
+    validate: 'docker compose -f %s config --quiet'
+  no_log: true
+  diff: false
+
+- name: Stop server if required
+  import_tasks: stop.yml
+
+- name: Apply confirmed server file resets
+  import_tasks: reset.yml
+
+- name: Provision database and authentication before starting server
+  include_tasks:
+    file: database.yml
+    apply:
+      tags: [server]
+  when: instance._db.driver == 'postgres' and instance._db.managed
+
+- name: Ensure server persistent data directory exists
+  file:
+    path: "{{ instance._data_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+
+- name: Start Woodpecker server
+  community.docker.docker_compose_v2:
+    project_name: "{{ instance.name }}"
+    project_src: "{{ instance._config_dir }}"
+    files: [docker-compose.yml]
+    pull: missing
+    state: present
+  no_log: true

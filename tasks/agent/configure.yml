@@ -1,0 +1,57 @@
+- name: Prepare agent service account
+  import_tasks: account.yml
+
+- name: Prepare agent directories
+  import_tasks: directories.yml
+
+- name: Store agent credential separately
+  copy:
+    content: "{{ instance._agent_credential }}"
+    dest: "{{ [_woodpecker_config, 'agent.secret'] | path_join }}"
+    owner: root
+    group: "{{ instance.group }}"
+    mode: '0640'
+  register: _woodpecker_secret_changed
+  no_log: true
+  diff: false
+
+- name: Generate protected agent environment
+  template:
+    src: woodpecker-agent.env.j2
+    dest: "{{ [_woodpecker_config, 'agent.env'] | path_join }}"
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0640' if woodpecker_admin_group | default(false, true) else '0600' }}"
+  register: _woodpecker_env_changed
+  no_log: true
+  diff: false
+
+- name: Generate administrator-managed systemd unit
+  template:
+    src: woodpecker-agent.service.j2
+    dest: "{{ _woodpecker_unit }}"
+    owner: root
+    group: root
+    mode: '0644'
+  register: _woodpecker_unit_changed
+
+- name: Stop agent if required
+  import_tasks: stop.yml
+
+- name: Reset registration only when confirmed
+  file:
+    path: "{{ [_woodpecker_config, 'registration', 'agent.conf'] | path_join }}"
+    state: absent
+  register: _woodpecker_reset_changed
+  when: _woodpecker_reset.agent_registration
+
+- name: Ensure agent is running
+  systemd_service:
+    name: "{{ _woodpecker_service }}"
+    enabled: true
+    daemon_reload: "{{ _woodpecker_unit_changed.changed }}"
+    state: >-
+      {{ 'restarted' if (_woodpecker_secret_changed.changed or _woodpecker_env_changed.changed or
+      _woodpecker_unit_changed.changed or (_woodpecker_agent_package.changed | default(false)) or
+      (_woodpecker_reset_changed.changed | default(false))) else 'started' }}
+  when: instance.state == 'present'

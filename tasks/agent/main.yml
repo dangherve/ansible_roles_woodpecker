@@ -1,0 +1,40 @@
+- name: Prepare Woodpecker agent configurations
+  import_tasks: prepare.yml
+
+- name: Protect shared configuration root for agent deployment
+  import_tasks: ../config_root.yml
+  when: _woodpecker_agents | selectattr('state', 'in', ['present', 'stopped']) | list | length > 0
+
+- name: Install agent package
+  include_tasks:
+    file: install.yml
+    apply:
+      tags: [agent]
+  when: _woodpecker_agents | selectattr('state', 'in', ['present', 'stopped']) | list | length > 0
+
+- name: Copy agent files
+  copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.path }}"
+    mode: "{{ item.mode | default(omit) }}"
+  loop: "{{ woodpecker_agent_files | default([]) }}"
+
+- name: Prepare agent Docker images
+  include_tasks:
+    file: images.yml
+    apply:
+      tags: [agent]
+  loop: "{{ woodpecker_agent_images | default([]) }}"
+  loop_control:
+    loop_var: image
+
+- name: Configure each managed agent
+  include_tasks:
+    file: instance.yml
+    apply:
+      tags: [agent]
+  loop: "{{ _woodpecker_agents | default([]) | rejectattr('state', 'equalto', 'unmanaged') | list }}"
+  loop_control:
+    loop_var: instance
+    label: "{{ instance.clientName }}"
+  no_log: true

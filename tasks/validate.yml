@@ -1,0 +1,21 @@
+# Validate component activation before shared initialization or deployment.
+- name: Validate server component switch
+  assert:
+    that:
+      - ciServer | default(false) is boolean or ciServer | default(false) is none
+    fail_msg: "ciServer must be a YAML boolean (true/false), null, or undefined."
+  tags: [server]
+
+- name: Validate agent component switch
+  assert:
+    that:
+      - ciAgent | default(false) is boolean or ciAgent | default(false) is none
+    fail_msg: "ciAgent must be a YAML boolean (true/false), null, or undefined."
+  tags: [agent]
+
+- name: Validate cli component switch
+  assert:
+    that:
+      - ciCli | default(false) is boolean or ciCli | default(false) is none
+    fail_msg: "ciCli must be a YAML boolean (true/false), null, or undefined."
+  tags: [cli]

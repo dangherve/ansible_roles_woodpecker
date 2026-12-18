@@ -1,0 +1,40 @@
+# Tests shared preparation without installing any packages.
+- name: Verify common package settings
+  hosts: localhost
+  gather_facts: true
+  vars_files:
+    - ../defaults/main.yml
+  vars:
+    _woodpecker_version: '3.21.0'
+    ciServer: true
+    ciAgent: false
+    ciCli: false
+  tasks:
+    - name: Prepare settings for Docker-only server
+      include_tasks: ../tasks/package.yml
+      vars:
+        woodpecker_servers:
+          - name: docker
+            install_method: docker
+
+    - name: Verify no native architecture detection for Docker-only server
+      assert:
+        that:
+          - _woodpecker_package_architecture is skipped
+          - _woodpecker_arch == ''
+          - _woodpecker_release_url == 'https://github.com/woodpecker-ci/woodpecker/releases/download/v3.21.0'
+
+    - name: Prepare settings for a native server
+      include_tasks: ../tasks/package.yml
+      vars:
+        woodpecker_servers:
+          - name: native
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Verify Debian architecture was detected
+      assert:
+        that:
+          - _woodpecker_package_architecture is not skipped
+          - _woodpecker_arch == (_woodpecker_package_architecture.stdout | trim)
+          - _woodpecker_arch | length > 0
+      when: ansible_facts.os_family == 'Debian'

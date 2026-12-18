@@ -1,61 +1,81 @@
+{% macro q(value) -%}
+{{ value | string | replace('$', '$$') | to_json(ensure_ascii=false) }}
+{%- endmacro %}
+{% macro uri_part(value) -%}
+{{ value | string | urlencode | replace('/', '%2F') }}
+{%- endmacro %}
+{% macro publish(address, port, container_port) -%}
+{{ q((('[' ~ address ~ ']' if ':' in address else address) ~ ':' if address else '') ~ port ~ ':' ~ container_port) }}
+{%- endmacro %}
+{% set db = instance._db %}
+{% set driver = {'sqlite': 'sqlite3', 'mariadb': 'mysql'}.get(db.driver, db.driver) %}
 services:
-    {{ instance.name }}-woodpecker-server:
-        image: woodpeckerci/woodpecker-server:v3
-        user: "0:0" #need root or allow woodpecker user to access certains files
-        restart: unless-stopped
-        stop_grace_period: 10s
-        ports:
-            - "{{ instance.port }}:443"
-            - "{{ instance.rpcPort }}:9000"
-
-        extra_hosts:
-            - host.docker.internal:host-gateway
-        environment:
-            WOODPECKER_OPEN: false
-            WOODPECKER_SERVER_PROTO: https
-            WOODPECKER_HOST: https://{{ instance.name }}.{{ instance.domainName }}
+  {{ instance.name }}-woodpecker-server:
+    image: {{ q(woodpecker_server_image ~ ':v' ~ _woodpecker_version) }}
+    user: "0:0"
+    restart: unless-stopped
+    stop_grace_period: 10s
+    ports:
+      - {{ publish(instance.listen_address | default(''), instance.port, 443) }}
+      - {{ publish(instance.rpc_listen_address | default(''), instance.rpcPort, 9000) }}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - woodpecker
+    environment:
+      WOODPECKER_OPEN: "false"
+      WOODPECKER_SERVER_PROTO: "https"
+      WOODPECKER_HOST: {{ q(instance._public_url) }}
 {% if instance.githubID is defined %}
-            WOODPECKER_GITHUB: true
-            WOODPECKER_GITHUB_CLIENT: {{ instance.githubID }}
-            WOODPECKER_GITHUB_SECRET: {{ instance.githubSecret }}
+      WOODPECKER_GITHUB: "true"
+      WOODPECKER_GITHUB_CLIENT: {{ q(instance.githubID) }}
+      WOODPECKER_GITHUB_SECRET: {{ q(instance.githubSecret) }}
 {% else %}
-            WOODPECKER_GITLAB: true
+      WOODPECKER_GITLAB: "true"
 {% if instance.gitLabServer is defined %}
-            WOODPECKER_GITLAB_URL: {{ instance.gitLabServer }}
+      WOODPECKER_GITLAB_URL: {{ q(instance.gitLabServer) }}
 {% endif %}
-            WOODPECKER_GITLAB_CLIENT: {{ instance.gitlabId }}
-            WOODPECKER_GITLAB_SECRET: {{ instance.gitlabSecret }}
+      WOODPECKER_GITLAB_CLIENT: {{ q(instance.gitlabId) }}
+      WOODPECKER_GITLAB_SECRET: {{ q(instance.gitlabSecret) }}
 {% endif %}
-            #openssl rand -hex 32
-            WOODPECKER_AGENT_SECRET: {{ instance.agentSecret }}
-            WOODPECKER_SERVER_CERT: {{ instance.sslCert }}
-            WOODPECKER_SERVER_KEY: {{ instance.sslKey }}
+      WOODPECKER_AGENT_SECRET: {{ q(instance.agentSecret) }}
+      WOODPECKER_SERVER_CERT: {{ q(instance.sslCert) }}
+      WOODPECKER_SERVER_KEY: {{ q(instance.sslKey) }}
 {% if instance.adminUser is defined %}
-            WOODPECKER_ADMIN: {{ instance.adminUser }}
+      WOODPECKER_ADMIN: {{ q(instance.adminUser) }}
 {% endif %}
-{% if instance.db is defined %}
-            WOODPECKER_DATABASE_DRIVER: postgres
-            #?sslmode=disable
-            WOODPECKER_DATABASE_DATASOURCE: postgres://{{ instance.dbUser }}:{{ instance.dbPass }}@{{instance.dbHost }}:5432/{{instance.db }}
+      WOODPECKER_DATABASE_DRIVER: {{ q(driver) }}
+{% if db.datasource is defined %}
+      WOODPECKER_DATABASE_DATASOURCE: {{ q(db.datasource) }}
+{% elif driver == 'postgres' %}
+{% set db_host = '[' ~ db.host ~ ']' if ':' in db.host else db.host %}
+{% set dsn = 'postgres://' ~ uri_part(db.user) ~ ':' ~ uri_part(db.password) ~ '@' ~ db_host ~ ':' ~ db.port ~ '/' ~ uri_part(db.name) %}
+{% if db.sslmode is defined %}
+{% set dsn = dsn ~ '?sslmode=' ~ uri_part(db.sslmode) %}
+{% endif %}
+      WOODPECKER_DATABASE_DATASOURCE: {{ q(dsn) }}
 {% endif %}
 {% if instance.pluginsPrivilege is defined %}
-            WOODPECKER_PLUGINS_PRIVILEGED: {{ instance.pluginsPrivilege }}
+      WOODPECKER_PLUGINS_PRIVILEGED: {{ q(instance.pluginsPrivilege) }}
 {% endif %}
 {% if instance.trustedClone is defined %}
-            WOODPECKER_PLUGINS_TRUSTED_CLONE: {{ instance.trustedClone }}
+      WOODPECKER_PLUGINS_TRUSTED_CLONE: {{ q(instance.trustedClone) }}
 {% endif %}
-
-
 {% if instance.logFile is defined %}
-            WOODPECKER_LOG_FILE: /var/log/woodpecker/{{ instance.logFile }}
+      WOODPECKER_LOG_FILE: {{ q('/var/log/woodpecker/' ~ instance.logFile) }}
 {% endif %}
-
-        volumes:
-            - {{ instance.sslCert}}:{{ instance.sslCert}}
-            - {{ instance.sslKey}}:{{ instance.sslKey}}
-            - /var/{{ instance.name }}-server:/var/lib/woodpecker/
+    volumes:
+      - {{ q(instance.sslCert ~ ':' ~ instance.sslCert ~ ':ro') }}
+      - {{ q(instance.sslKey ~ ':' ~ instance.sslKey ~ ':ro') }}
+      - {{ q(instance._data_dir ~ ':/var/lib/woodpecker/') }}
 {% if instance.logFile is defined %}
-            - /var/log/woodpecker:/var/log/woodpecker
+      - "/var/log/woodpecker:/var/log/woodpecker"
 {% endif %}
+{% for volume in instance.server_volumes | default([]) %}
+      - {{ q(volume) }}
+{% endfor %}
 
-
+networks:
+  woodpecker:
+    external: true
+    name: {{ q(instance._network.name) }}
