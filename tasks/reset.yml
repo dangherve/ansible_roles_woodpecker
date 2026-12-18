@@ -1,0 +1,22 @@
+- name: Validate reset options
+  assert:
+    that:
+      - woodpecker_reset is mapping
+      - woodpecker_reset.keys() | difference(['database', 'server_data', 'logs', 'agent_registration', 'confirm']) | length == 0
+      - woodpecker_reset.values() | reject('boolean') | list | length == 0
+    fail_msg: Reset flags must be explicit YAML booleans.
+
+- name: Resolve reset flags
+  set_fact:
+    _woodpecker_reset: >-
+      {{ {'database': false,
+          'server_data': false,
+          'logs': false,
+          'agent_registration': false,
+          'confirm': false} | combine(woodpecker_reset) }}
+
+- name: Require confirmation for destructive operations
+  assert:
+    that:
+      - not (_woodpecker_reset.database or _woodpecker_reset.server_data or _woodpecker_reset.logs or _woodpecker_reset.agent_registration) or _woodpecker_reset.confirm
+    fail_msg: Destructive reset requires woodpecker_reset.confirm=true.

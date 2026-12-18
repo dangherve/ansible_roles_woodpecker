@@ -1,0 +1,73 @@
+- name: Prepare selected PostgreSQL cluster
+  delegate_to: "{{ instance._db_delegate }}"
+  become: true
+  become_user: postgres
+  module_defaults:
+    community.postgresql.postgresql_user:
+      login_unix_socket: "{{ instance._db.login_unix_socket | default(omit) }}"
+      login_port: "{{ instance._db.port }}"
+    community.postgresql.postgresql_db:
+      login_unix_socket: "{{ instance._db.login_unix_socket | default(omit) }}"
+      login_port: "{{ instance._db.port }}"
+    community.postgresql.postgresql_query:
+      login_unix_socket: "{{ instance._db.login_unix_socket | default(omit) }}"
+      login_port: "{{ instance._db.port }}"
+  block:
+    - name: Discover active authentication file
+      community.postgresql.postgresql_query:
+        query: SHOW hba_file
+      register: _woodpecker_hba_file
+      changed_when: false
+      check_mode: false
+
+    - name: Create PostgreSQL user
+      community.postgresql.postgresql_user:
+        name: "{{ instance._db.user }}"
+        password: "{{ instance._db.password }}"
+        encrypted: true
+        state: present
+      environment:
+        PGOPTIONS: "-c password_encryption=scram-sha-256"
+      no_log: true
+
+    - name: Drop database only when explicitly requested
+      community.postgresql.postgresql_db:
+        name: "{{ instance._db.name }}"
+        state: absent
+      when: instance._reset.database
+
+    - name: Create database
+      community.postgresql.postgresql_db:
+        name: "{{ instance._db.name }}"
+        owner: "{{ instance._db.user }}"
+        state: present
+
+    - name: Authorize server database connection
+      community.postgresql.postgresql_pg_hba:
+        dest: "{{ _woodpecker_hba_file.query_result[0].hba_file }}"
+        contype: "{{ instance._db.hba_contype | default('host') }}"
+        databases: "{{ instance._db.name }}"
+        users: "{{ instance._db.user }}"
+        address: "{{ instance._hba_address }}"
+        method: scram-sha-256
+        sort_rules: false
+        backup: true
+        state: present
+      register: _woodpecker_hba_rule
+      throttle: 1
+
+    - name: Validate changed authentication configuration before reload
+      community.postgresql.postgresql_query:
+        query: SELECT line_number, error FROM pg_hba_file_rules WHERE error IS NOT NULL
+      register: _woodpecker_hba_check
+      changed_when: false
+      failed_when: _woodpecker_hba_check.query_result | length > 0
+      when: _woodpecker_hba_rule.changed and not ansible_check_mode
+
+    - name: Reload selected PostgreSQL cluster
+      community.postgresql.postgresql_query:
+        query: SELECT pg_reload_conf() AS reloaded
+      register: _woodpecker_reload
+      failed_when: not _woodpecker_reload.query_result[0].reloaded
+      changed_when: true
+      when: _woodpecker_hba_rule.changed and not ansible_check_mode

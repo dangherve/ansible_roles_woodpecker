@@ -1,0 +1,43 @@
+- name: Verify server data path does not overlap role configuration or agent work
+  command:
+    argv:
+      - python3
+      - -c
+      - |
+        import pathlib, sys
+        data, config, work = map(lambda p: pathlib.Path(p).resolve(), sys.argv[1:])
+        if data == pathlib.Path("/") or any(data == p or p in data.parents or data in p.parents for p in (config, work)):
+            raise SystemExit("Server data must be separate from role configuration and agent work")
+        # Do not follow symbolic links into another data directory.
+        for path in map(pathlib.Path, sys.argv[1:]):
+            if path.resolve() != path:
+                raise SystemExit("Use canonical paths without symbolic links or '..'")
+      - "{{ instance._data_dir.rstrip('/') }}"
+      - "{{ woodpecker_config_dir.rstrip('/') }}"
+      - "{{ woodpecker_agent_work_dir.rstrip('/') }}"
+  changed_when: false
+  check_mode: false
+
+- name: Verify configured certificate and key exist
+  stat:
+    path: "{{ item }}"
+    follow: true
+  register: _woodpecker_certificates
+  loop:
+    - "{{ instance.sslCert }}"
+    - "{{ instance.sslKey }}"
+
+- name: Require certificate files
+  assert:
+    that:
+      - item.stat.isreg | default(false)
+  loop: "{{ _woodpecker_certificates.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Back up server database before maintenance
+  include_tasks:
+    file: backup.yml
+    apply:
+      tags: [server]
+  when: (woodpecker_backup | combine(instance.backup | default({}))).enabled | default(false) is sameas true

@@ -1,0 +1,23 @@
+# Shared package preparation. No package is installed here.
+- name: Detect Debian package architecture once
+  command: dpkg --print-architecture
+  register: _woodpecker_package_architecture
+  changed_when: false
+  check_mode: false
+  vars:
+    _woodpecker_server_entries: "{{ woodpecker_servers | default([]) }}"
+  when:
+    - ansible_facts.os_family | default(ansible_os_family | default('')) == 'Debian'
+    - >-
+      (ciCli | default(false) is sameas true) or
+      (ciAgent | default(false) is sameas true) or
+      (ciServer | default(false) is sameas true and
+       _woodpecker_server_entries is sequence and
+       _woodpecker_server_entries is not string and
+       _woodpecker_server_entries is not mapping and
+       (_woodpecker_server_entries | map(attribute='install_method', default=woodpecker_server_install_method) | select('equalto', 'native') | list | length > 0))
+
+- name: Prepare shared package settings
+  set_fact:
+    _woodpecker_arch: "{{ _woodpecker_package_architecture.stdout | default('') | trim }}"
+    _woodpecker_release_url: "https://github.com/woodpecker-ci/woodpecker/releases/download/v{{ _woodpecker_version }}"

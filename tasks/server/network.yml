@@ -1,0 +1,23 @@
+- name: Inspect dedicated network
+  community.docker.docker_network_info:
+    name: "{{ instance._network.name }}"
+  register: _woodpecker_network_info
+
+- name: Reject incompatible existing network
+  assert:
+    that:
+      - _woodpecker_network_info.network.Driver == 'bridge'
+      - instance._network.subnet in (_woodpecker_network_info.network.IPAM.Config | map(attribute='Subnet') | list)
+      - instance._network.gateway in (_woodpecker_network_info.network.IPAM.Config | map(attribute='Gateway') | list)
+    fail_msg: Existing Docker network has incompatible configuration. Migrate it explicitly.
+  when: _woodpecker_network_info.exists
+
+- name: Create dedicated network
+  community.docker.docker_network:
+    name: "{{ instance._network.name }}"
+    driver: bridge
+    ipam_config:
+      - subnet: "{{ instance._network.subnet }}"
+        gateway: "{{ instance._network.gateway }}"
+    state: present
+  when: not _woodpecker_network_info.exists

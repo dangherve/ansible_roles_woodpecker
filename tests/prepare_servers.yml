@@ -1,0 +1,156 @@
+- name: Verify server configuration without deployment
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - ../defaults/main.yml
+  vars:
+    woodpecker_server_data_dir: /srv/woodpecker/servers
+    woodpecker_servers:
+      - name: ci
+        install_method: docker
+        domainName: example.invalid
+        port: 8443
+        rpcPort: 9000
+        agentSecret: test-only
+        sslCert: /etc/test/cert.pem
+        sslKey: /etc/test/key.pem
+        githubID: test-only
+        githubSecret: test-only
+        listen_address: '127.0.0.1'
+        rpc_listen_address: '::1'
+        server_volumes:
+          - /opt/test:/test:ro
+  tasks:
+    - import_tasks: ../tasks/reset.yml
+
+    - import_tasks: ../tasks/server/prepare.yml
+
+    - name: Verify paths and reset defaults
+      assert:
+        that:
+          - _woodpecker_servers | length == 1
+          - _woodpecker_servers[0]._data_dir == '/srv/woodpecker/servers/ci'
+          - _woodpecker_servers[0]._config_dir == '/etc/woodpecker/servers/ci'
+          - _woodpecker_servers[0]._db.driver == 'sqlite3'
+          - not _woodpecker_servers[0]._reset.database
+          - _woodpecker_servers[0].rpc_listen_address == '::1'
+          - _woodpecker_servers[0].install_method == 'docker'
+          - _woodpecker_servers[0]._public_url == 'https://ci.example.invalid:8443'
+
+    - name: Normalize native defaults and custom ports
+      include_tasks: ../tasks/server/prepare.yml
+      vars:
+        woodpecker_servers:
+          - name: native
+            domainName: example.invalid
+            agentSecret: test-only
+            sslCert: /etc/test/cert.pem
+            sslKey: /etc/test/key.pem
+            githubID: test-only
+            githubSecret: test-only
+          - name: custom
+            domainName: example.invalid
+            agentSecret: test-only
+            sslCert: /etc/test/cert.pem
+            sslKey: /etc/test/key.pem
+            githubID: test-only
+            githubSecret: test-only
+            port: 8443
+            rpcPort: 9001
+            http_port: 8001
+            database:
+              driver: postgres
+              managed: true
+              name: ci
+              user: ci
+              password: test-only
+
+    - name: Verify native defaults and per-instance overrides
+      assert:
+        that:
+          - _woodpecker_servers[0].install_method == 'native'
+          - _woodpecker_servers[0].port == 443
+          - _woodpecker_servers[0].rpcPort == 9000
+          - _woodpecker_servers[0].http_port == 8000
+          - _woodpecker_servers[0]._network == {}
+          - _woodpecker_servers[1]._db.host == '127.0.0.1'
+          - _woodpecker_servers[1]._hba_address == '127.0.0.1/32'
+          - _woodpecker_servers[1]._db_delegate == inventory_hostname
+          - _woodpecker_servers[1]._public_url == 'https://custom.example.invalid:8443'
+          - _woodpecker_servers[1].rpcPort == 9001
+          - _woodpecker_servers[1].http_port == 8001
+          - _woodpecker_servers[0]._account != _woodpecker_servers[1]._account
+
+    - name: Add an inventory-only database host
+      add_host:
+        name: postgres-test
+        ansible_host: db.example.invalid
+
+    - name: Normalize remote managed PostgreSQL for native and Docker servers
+      include_tasks: ../tasks/server/prepare.yml
+      vars:
+        woodpecker_servers:
+          - name: remote_native
+            domainName: example.invalid
+            agentSecret: test-only
+            sslCert: /etc/test/cert.pem
+            sslKey: /etc/test/key.pem
+            githubID: test-only
+            githubSecret: test-only
+            database:
+              driver: postgres
+              managed: true
+              host: postgres-test
+              name: ci
+              user: ci
+              password: test-only
+              hba_address: 192.0.2.10/32
+
+          - name: remote_docker
+            domainName: example.invalid
+            install_method: docker
+            port: 8443
+            rpcPort: 9001
+            agentSecret: test-only
+            sslCert: /etc/test/cert.pem
+            sslKey: /etc/test/key.pem
+            githubID: test-only
+            githubSecret: test-only
+            database:
+              driver: postgres
+              managed: true
+              host: db.example.invalid
+              name: ci2
+              user: ci2
+              password: test-only
+              hba_address: 192.0.2.10/32
+
+          - name: local_docker
+            domainName: example.invalid
+            install_method: docker
+            port: 8444
+            rpcPort: 9002
+            agentSecret: test-only
+            sslCert: /etc/test/cert.pem
+            sslKey: /etc/test/key.pem
+            githubID: test-only
+            githubSecret: test-only
+            database:
+              driver: postgres
+              managed: true
+              name: ci3
+              user: ci3
+              password: test-only
+
+    - name: Verify PostgreSQL delegation and source authentication
+      assert:
+        that:
+          - _woodpecker_servers[0]._db_delegate == 'postgres-test'
+          - _woodpecker_servers[0]._db.host == 'postgres-test'
+          - _woodpecker_servers[0]._hba_address == '192.0.2.10/32'
+          - _woodpecker_servers[1]._db_delegate == 'db.example.invalid'
+          - _woodpecker_servers[1]._db.host == 'db.example.invalid'
+          - _woodpecker_servers[1]._hba_address == '192.0.2.10/32'
+          - _woodpecker_servers[2]._db_delegate == inventory_hostname
+          - _woodpecker_servers[2]._db.host == 'host.docker.internal'
+          - _woodpecker_servers[2]._hba_address == woodpecker_docker_network.subnet

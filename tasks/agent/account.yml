@@ -1,0 +1,24 @@
+- name: Create service account group
+  group:
+    name: "{{ instance.group }}"
+    system: true
+    state: present
+  when: instance.manage_account and instance.group != 'root'
+
+- name: Check whether the configured account already exists
+  getent:
+    database: passwd
+    key: "{{ instance.user }}"
+    fail_key: false
+  when: instance.manage_account and instance.user != 'root'
+
+- name: Create dedicated service account
+  user:
+    name: "{{ instance.user }}"
+    group: "{{ instance.group }}"
+    home: "{{ _woodpecker_work }}"
+    create_home: false
+    shell: /usr/sbin/nologin
+    system: true
+    state: present
+  when: instance.manage_account and instance.user != 'root' and (ansible_facts.getent_passwd[instance.user] | default(none)) is none

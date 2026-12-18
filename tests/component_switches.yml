@@ -1,0 +1,57 @@
+# No real packages, services, or configuration directories should be touched.
+- name: Verify disabled component switches do not deploy
+  hosts: localhost
+  gather_facts: false
+  vars:
+    # These inputs deliberately fail if preparation or version/reset is invoked.
+    woodpecker_servers: invalid
+    woodpecker_agents: invalid
+    woodpecker_version: invalid
+    woodpecker_reset: invalid
+  tasks:
+    - name: Verify default disabled components
+      include_role:
+        name: "{{ playbook_dir }}/.."
+
+    - name: Verify explicit false component switches
+      include_role:
+        name: "{{ playbook_dir }}/.."
+      vars:
+        ciServer: false
+        ciAgent: false
+        ciCli: false
+
+    - name: Verify null component switches
+      include_role:
+        name: "{{ playbook_dir }}/.."
+      vars:
+        ciServer: null
+        ciAgent: null
+        ciCli: null
+
+    - name: Verify no component preparation occurred
+      assert:
+        that:
+          - _woodpecker_agents is not defined
+          - _woodpecker_servers is not defined
+          - _woodpecker_version is not defined
+          - _woodpecker_reset is not defined
+          - _woodpecker_arch is not defined
+          - _woodpecker_release_url is not defined
+
+    - name: Reject a quoted component switch
+      block:
+        - name: Attempt deployment with malformed switch
+          include_role:
+            name: "{{ playbook_dir }}/.."
+          vars:
+            ciAgent: "false"
+
+        - name: Fail if malformed input was accepted
+          fail:
+            msg: Quoted component switch was not rejected.
+      rescue:
+        - name: Check failure came from the switch validator
+          assert:
+            that:
+              - ansible_failed_task.name is search('Validate agent component switch')

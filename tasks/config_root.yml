@@ -1,0 +1,67 @@
+# Shared by server and agent. Protect current server configuration before
+# allowing unprivileged service accounts to traverse the common root.
+- name: Validate configuration root path
+  assert:
+    that:
+      - woodpecker_config_dir is string
+      - woodpecker_config_dir.startswith('/')
+      - woodpecker_config_dir.rstrip('/') | length > 0
+      - "'.' not in woodpecker_config_dir.split('/')"
+      - "'..' not in woodpecker_config_dir.split('/')"
+    fail_msg: Use an absolute Woodpecker configuration directory other than /.
+
+- name: Inspect configuration root
+  stat:
+    path: "{{ woodpecker_config_dir.rstrip('/') }}"
+    follow: false
+  register: _woodpecker_root_stat
+
+- name: Refuse an unexpected configuration root
+  assert:
+    that:
+      - _woodpecker_root_stat.stat.isdir | default(false)
+      - not (_woodpecker_root_stat.stat.islnk | default(false))
+      - _woodpecker_root_stat.stat.uid == 0
+    fail_msg: Configuration root must be a real directory owned by root.
+  when: _woodpecker_root_stat.stat.exists
+
+- name: Create missing configuration root privately
+  file:
+    path: "{{ woodpecker_config_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0700'
+  when: not _woodpecker_root_stat.stat.exists
+
+- name: Inspect existing server configuration parent
+  stat:
+    path: "{{ [woodpecker_config_dir, 'servers'] | path_join }}"
+    follow: false
+  register: _woodpecker_server_root_stat
+
+- name: Refuse unexpected server configuration parent
+  assert:
+    that:
+      - _woodpecker_server_root_stat.stat.isdir | default(false)
+      - not (_woodpecker_server_root_stat.stat.islnk | default(false))
+      - _woodpecker_server_root_stat.stat.uid == 0
+    fail_msg: Server configuration parent must be a real directory owned by root.
+  when: _woodpecker_server_root_stat.stat.exists
+
+- name: Protect existing server configurations before opening the root
+  file:
+    path: "{{ [woodpecker_config_dir, 'servers'] | path_join }}"
+    state: directory
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0750' if woodpecker_admin_group | default(false, true) else '0700' }}"
+  when: _woodpecker_server_root_stat.stat.exists
+
+- name: Set configuration root permissions
+  file:
+    path: "{{ woodpecker_config_dir }}"
+    state: directory
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0751' if woodpecker_admin_group | default(false, true) else '0711' }}"

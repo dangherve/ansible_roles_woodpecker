@@ -1,0 +1,43 @@
+- name: Ensure agent configuration parent
+  file:
+    path: "{{ [woodpecker_config_dir, 'agents'] | path_join }}"
+    state: directory
+    owner: root
+    group: "{{ woodpecker_admin_group | default('root', true) }}"
+    mode: "{{ '0751' if woodpecker_admin_group | default(false, true) else '0711' }}"
+
+- name: Ensure agent working parent
+  file:
+    path: "{{ woodpecker_agent_work_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0711'
+
+- name: Create protected agent configuration directory
+  file:
+    path: "{{ _woodpecker_config }}"
+    state: directory
+    owner: root
+    group: "{{ woodpecker_admin_group | default(instance.group, true) }}"
+    mode: "{{ '0751' if woodpecker_admin_group | default(false, true) else '0710' }}"
+
+- name: Create private registration and working directories
+  file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ instance.user }}"
+    group: "{{ instance.group }}"
+    mode: '0700'
+  loop:
+    - "{{ [_woodpecker_config, 'registration'] | path_join }}"
+    - "{{ _woodpecker_work }}"
+
+- name: Create private local workflow directory
+  file:
+    path: "{{ [_woodpecker_work, 'workspaces'] | path_join }}"
+    state: directory
+    owner: "{{ instance.user }}"
+    group: "{{ instance.group }}"
+    mode: '0700'
+  when: instance.backend == 'local'

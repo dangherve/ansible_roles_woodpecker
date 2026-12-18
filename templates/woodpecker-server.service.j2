@@ -1,19 +1,28 @@
+# Managed by ansible_roles_woodpecker
 [Unit]
-Description=WoodpeckerCI server
-Documentation=https://woodpecker-ci.org/docs/administration/server-config
-Requires=network.target
-After=network.target
-ConditionFileNotEmpty={{ woodpecker_config_dir }}{{ instance.name }}-woodpecker-server.env
-ConditionPathExists={{ woodpecker_config_dir }}{{ instance.name }}-woodpecker-server.env
+Description=WoodpeckerCI server {{ instance.name }}
+Documentation=https://woodpecker-ci.org/docs/administration/configuration/server
+Wants=network-online.target
+After=network-online.target
+ConditionFileNotEmpty={{ instance._config_dir }}/server.env
 
 [Service]
 Type=simple
-EnvironmentFile={{ woodpecker_config_dir }}{{ instance.name }}-woodpecker-server.env
-User=root
-Group=root
-ExecStart=/usr/local/bin/woodpecker-server
-WorkingDirectory=/var/lib/woodpecker/
-StateDirectory=woodpecker
+EnvironmentFile={{ instance._config_dir }}/server.env
+User={{ instance._account }}
+Group={{ instance._account }}
+ExecStart=woodpecker-server
+WorkingDirectory={{ instance._data_dir }}
+LoadCredential=server-cert:{{ instance.sslCert }}
+LoadCredential=server-key:{{ instance.sslKey }}
+Environment=WOODPECKER_SERVER_CERT=%d/server-cert
+Environment=WOODPECKER_SERVER_KEY=%d/server-key
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=true
+Restart=always
+RestartSec=10s
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target

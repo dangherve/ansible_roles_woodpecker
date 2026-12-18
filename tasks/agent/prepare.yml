@@ -1,0 +1,21 @@
+- name: Require the new explicit agent inventory format
+  assert:
+    that:
+      - woodpecker_agents is defined
+      - woodpecker_agents is sequence
+      - woodpecker_agents is not string
+      - woodpecker_agents is not mapping
+      - woodpecker_config_dir is match('^/[^\\s%]+/?$')
+      - woodpecker_agent_work_dir is match('^/[^\\s%]+/?$')
+      - woodpecker_config_dir.rstrip('/') != woodpecker_agent_work_dir.rstrip('/')
+    fail_msg: Declare woodpecker_agents using name/servers and backends/profile, and use distinct absolute directory roots.
+
+- name: Expand and normalize Woodpecker agents
+  set_fact:
+    _woodpecker_agents: >-
+      {{ woodpecker_agents | woodpecker_normalize_agents(
+        woodpecker_servers | default([]), woodpecker_agent_profiles, woodpecker_agent_defaults,
+        woodpecker_agent_backend_defaults, woodpecker_agent_systemd_defaults,
+        woodpecker_agent_default_profile, inventory_hostname,
+        woodpecker_agent_healthcheck_port_base, woodpecker_agent_healthcheck_port_count, woodpecker_server_grpc_port) }}
+  no_log: true

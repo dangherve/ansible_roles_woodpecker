@@ -1,0 +1,45 @@
+# Exercises disabled, pinned and latest hosts without deploying Woodpecker.
+# Requires access to the public GitHub releases API on the controller.
+- name: Create local test inventory
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Add test hosts with different activation and version settings
+      add_host:
+        name: "{{ item.name }}"
+        groups: woodpecker_version_test
+        ansible_connection: local
+        ciAgent: "{{ item.enabled }}"
+        woodpecker_version: "{{ item.version }}"
+      loop:
+        - {name: version_01_disabled, enabled: false, version: latest}
+        - {name: version_02_pinned, enabled: true, version: v3.21.0}
+        - {name: version_03_latest, enabled: true, version: latest}
+
+- name: Verify version selection with mixed host settings
+  hosts: woodpecker_version_test
+  order: sorted
+  gather_facts: false
+  tasks:
+    - name: Resolve version only on enabled hosts
+      import_tasks: ../tasks/version.yml
+      when: ciAgent
+
+    - name: Verify disabled host has no resolved version
+      assert:
+        that:
+          - _woodpecker_version is not defined
+      when: not ciAgent
+
+    - name: Verify pinned release requires no API response
+      assert:
+        that:
+          - _woodpecker_version == '3.21.0'
+          - _woodpecker_release is skipped
+      when: ciAgent and woodpecker_version != 'latest'
+
+    - name: Verify latest release uses its own API response
+      assert:
+        that:
+          - _woodpecker_version == (_woodpecker_release.json.tag_name | regex_replace('^v', ''))
+      when: ciAgent and woodpecker_version == 'latest'

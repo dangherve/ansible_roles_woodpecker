@@ -1,0 +1,30 @@
+- name: Validate server registry
+  assert:
+    that:
+      - woodpecker_servers is defined
+      - woodpecker_servers is sequence
+      - woodpecker_servers is not string
+      - woodpecker_servers is not mapping
+
+- name: Initialize server list
+  set_fact:
+    _woodpecker_servers: []
+  no_log: true
+
+- name: Normalize server settings
+  include_tasks:
+    file: prepare_server.yml
+    apply:
+      tags: [server]
+  loop: "{{ woodpecker_servers }}"
+  loop_control:
+    loop_var: server_entry
+  no_log: true
+
+- name: Validate unique server names and host ports
+  assert:
+    that:
+      - (_woodpecker_servers | map(attribute='name') | list | length) == (_woodpecker_servers | map(attribute='name') | unique | list | length)
+      - _woodpecker_ports | length == (_woodpecker_ports | unique | list | length)
+  vars:
+    _woodpecker_ports: "{{ (_woodpecker_servers | map(attribute='port') | map('int') | list) + (_woodpecker_servers | map(attribute='rpcPort') | map('int') | list) + (_woodpecker_servers | selectattr('install_method', 'equalto', 'native') | map(attribute='http_port') | map('int') | list) }}"

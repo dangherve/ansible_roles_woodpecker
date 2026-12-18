@@ -1,0 +1,14 @@
+- name: Manage named agent
+  vars:
+    _woodpecker_config: "{{ [woodpecker_config_dir, 'agents', instance.clientName] | path_join }}"
+    _woodpecker_work: "{{ [woodpecker_agent_work_dir, instance.clientName] | path_join }}"
+    _woodpecker_service: "{{ instance.clientName }}-woodpecker-agent.service"
+    _woodpecker_unit: "/etc/systemd/system/{{ _woodpecker_service }}"
+  block:
+    - name: Remove explicitly absent agent
+      include_tasks: remove.yml
+      when: instance.state == 'absent'
+
+    - name: Configure active or stopped agent
+      include_tasks: configure.yml
+      when: instance.state in ['present', 'stopped']

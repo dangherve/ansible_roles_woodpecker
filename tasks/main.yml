@@ -1,58 +1,34 @@
-- name: Get latest Woodpecker release
-  uri:
-    url: https://api.github.com/repos/woodpecker-ci/woodpecker/releases/latest
-    method: GET
-    return_content: yes
-  register: woodpecker_release
+- name: Validate component activation
+  import_tasks: validate.yml
 
-- name: Extract version
-  ansible.builtin.set_fact:
-    woodpecker_version: "{{ woodpecker_release.json.tag_name | regex_replace('^v', '') }}"
+# Shared initialization for enabled components.
+- name: Initialize shared Woodpecker settings
+  when: >-
+    (ciServer | default(false) is sameas true) or
+    (ciAgent | default(false) is sameas true) or
+    (ciCli | default(false) is sameas true)
+  tags: [agent, server, cli]
+  block:
+    - name: Validate reset options
+      import_tasks: reset.yml
 
-#debian install with deb
-#- include_tasks: configurationServer.yml
-#  when: ciServer is defined
+    - name: Resolve Woodpecker version
+      import_tasks: version.yml
 
-- include_tasks: server.yml
-  when: ciServer is defined
-  with_items: "{{ woodpecker }}"
-  loop_control:
-    loop_var: instance
+    - name: Prepare common package settings
+      import_tasks: package.yml
 
-- include_tasks: configurationAgent.yml
-  when: ciAgent is defined
+- name: Manage Woodpecker servers
+  import_tasks: server/main.yml
+  when: ciServer | default(false) is sameas true
+  tags: [server]
 
+- name: Manage Woodpecker agents
+  import_tasks: agent/main.yml
+  when: ciAgent | default(false) is sameas true
+  tags: [agent]
 
-- debug:
-    msg: "{{ woodpeckerClient }}"
-
-- include_tasks:
-    file: agent.yml
-    apply:
-      tags:
-            - agent
-  when: ciAgent is defined
-  with_items: "{{ woodpeckerClient }}"
-  loop_control:
-    loop_var: instance
-    extended: true
-  tags:
-    - agent
-
-- name: copy file
-  copy:
-    src: "{{ item.src }}"
-    dest: "{{ item.path }}"
-    mode: "{{ item.mode | default(omit)}}"
-  with_items: "{{ agentFiles }}"
-  when: ciAgent is defined
-
-
-- include_tasks: image.yml
-  with_items: "{{ imageToBuild }}"
-  loop_control:
-    loop_var: image
-  when: ciAgent is defined
-
-- include_tasks: configurationCli.yml
-  when: ciCli is defined
+- name: Manage Woodpecker CLI
+  import_tasks: cli/main.yml
+  when: ciCli | default(false) is sameas true
+  tags: [cli]

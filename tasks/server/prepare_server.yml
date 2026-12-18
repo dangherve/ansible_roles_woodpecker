@@ -1,0 +1,22 @@
+- name: Normalize and validate server
+  vars:
+    _woodpecker_method: "{{ server_entry.install_method | default(woodpecker_server_install_method) }}"
+    _woodpecker_server: "{{ {'install_method': _woodpecker_method, 'port': woodpecker_server_https_port, 'rpcPort': woodpecker_server_grpc_port, 'http_port': woodpecker_server_http_port, 'http_listen_address': '127.0.0.1'} | combine(server_entry) }}"
+    _woodpecker_db: "{{ {'driver': 'sqlite3', 'managed': false, 'host': ('127.0.0.1' if _woodpecker_method == 'native' else 'host.docker.internal'), 'port': 5432, 'name': '', 'user': '', 'password': ''} | combine(server_entry.database | default({})) }}"
+    _woodpecker_db_local_hosts: "{{ ['host.docker.internal'] if _woodpecker_method == 'docker' else ['127.0.0.1', '::1', 'localhost'] }}"
+    _woodpecker_db_delegate: "{{ inventory_hostname if _woodpecker_db.host in _woodpecker_db_local_hosts else _woodpecker_db.host }}"
+    _woodpecker_network: "{{ (woodpecker_docker_network | combine(server_entry.network | default({}))) if _woodpecker_method == 'docker' else {} }}"
+    _woodpecker_reset_server: "{{ _woodpecker_reset | combine(server_entry.server_reset | default({})) }}"
+    _woodpecker_server_config: "{{ [woodpecker_config_dir, 'servers', server_entry.name] | path_join }}"
+    _woodpecker_server_data: "{{ [woodpecker_server_data_dir, server_entry.name] | path_join if woodpecker_server_data_dir is not none else '/var/' ~ server_entry.name ~ '-server' }}"
+    _woodpecker_account: "{{ 'wp-server-' ~ (server_entry.name | hash('sha256'))[:16] }}"
+    _woodpecker_public_url: "{{ server_entry.public_url | default('https://' ~ server_entry.name ~ '.' ~ server_entry.domainName ~ (':' ~ _woodpecker_server.port if _woodpecker_server.port | int != 443 else '')) }}"
+    _woodpecker_hba_address: "{{ _woodpecker_db.hba_address | default(_woodpecker_network.subnet if _woodpecker_method == 'docker' else ('::1/128' if _woodpecker_db.host == '::1' else '127.0.0.1/32')) }}"
+  block:
+    - name: Validate normalized server
+      import_tasks: validate.yml
+
+    - name: Append normalized server
+      set_fact:
+        _woodpecker_servers: "{{ _woodpecker_servers + [_woodpecker_server | combine({'_db': _woodpecker_db, '_db_delegate': _woodpecker_db_delegate, '_network': _woodpecker_network, '_reset': _woodpecker_reset_server, '_config_dir': _woodpecker_server_config, '_data_dir': _woodpecker_server_data, '_account': _woodpecker_account, '_public_url': _woodpecker_public_url, '_hba_address': _woodpecker_hba_address})] }}"
+      no_log: true

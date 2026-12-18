@@ -1,0 +1,59 @@
+- name: Inspect declared agent unit
+  stat:
+    path: "{{ _woodpecker_unit }}"
+    follow: false
+  register: _woodpecker_remove_unit
+
+- name: Refuse to remove a symbolic link or nonregular unit
+  assert:
+    that:
+      - _woodpecker_remove_unit.stat.isreg | default(false)
+      - not (_woodpecker_remove_unit.stat.islnk | default(false))
+  when: _woodpecker_remove_unit.stat.exists
+
+- name: Read declared agent unit
+  slurp:
+    src: "{{ _woodpecker_unit }}"
+  register: _woodpecker_remove_unit_content
+  when: _woodpecker_remove_unit.stat.exists
+
+- name: Require ownership marker before removing agent
+  assert:
+    that:
+      - "'# Managed by ansible_roles_woodpecker' in (_woodpecker_remove_unit_content.content | b64decode)"
+    fail_msg: Unit is not marked as managed by this role; remove it manually.
+  when: _woodpecker_remove_unit.stat.exists
+
+- name: Stop and disable named agent
+  systemd_service:
+    name: "{{ _woodpecker_service }}"
+    daemon_reload: true
+    state: stopped
+    enabled: false
+  when: _woodpecker_remove_unit.stat.exists
+
+- name: Remove registered agent from server when authorized
+  include_tasks: remove_registration.yml
+  when:
+    - instance.api_token | default('', true) | length > 0
+    - _woodpecker_remove_unit.stat.exists
+    - not ansible_check_mode
+
+- name: Remove managed unit
+  file:
+    path: "{{ _woodpecker_unit }}"
+    state: absent
+  register: _woodpecker_removed
+
+- name: Reload systemd after unit removal
+  systemd_service:
+    daemon_reload: true
+  when: _woodpecker_removed.changed
+
+# Keep working files and system account. Keep local registration unless the
+# remote record was removed through the API. Remove generated credentials.
+- name: Remove role-generated configuration and secret
+  file:
+    path: "{{ [_woodpecker_config, item] | path_join }}"
+    state: absent
+  loop: [agent.env, agent.secret]

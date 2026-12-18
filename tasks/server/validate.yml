@@ -1,0 +1,66 @@
+- name: Validate server configuration
+  assert:
+    that:
+      - woodpecker_server_data_dir is none or (woodpecker_server_data_dir is string and woodpecker_server_data_dir is match('^/[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*/?$') and '.' not in woodpecker_server_data_dir.split('/') and '..' not in woodpecker_server_data_dir.split('/'))
+      - _woodpecker_method in ['native', 'docker']
+      - server_entry.database | default({}) is mapping
+      - server_entry.public_url is not defined or (server_entry.public_url is string and server_entry.public_url is match('^https://[^\s]+$'))
+      - _woodpecker_method != 'native' or (_woodpecker_server.http_port | string is match('^[0-9]+$') and _woodpecker_server.http_port | int >= 1 and _woodpecker_server.http_port | int <= 65535)
+      - _woodpecker_method != 'native' or (_woodpecker_server.http_listen_address is string and _woodpecker_server.http_listen_address is match('^([0-9.]+|[0-9A-Fa-f:]+)$'))
+      - _woodpecker_method != 'native' or (server_entry.server_volumes | default([]) | length == 0 and server_entry.network is not defined)
+      - server_entry.name is match('^[a-z0-9][a-z0-9_-]{0,63}$')
+      - server_entry.domainName | length > 0
+      - _woodpecker_server.port | string is match('^[0-9]+$') and 1 <= _woodpecker_server.port | int <= 65535
+      - _woodpecker_server.rpcPort | string is match('^[0-9]+$') and 1 <= _woodpecker_server.rpcPort | int <= 65535
+      - server_entry.agentSecret | string | length > 0
+      - server_entry.listen_address is not defined or (server_entry.listen_address is string and server_entry.listen_address is match('^([0-9.]+|[0-9A-Fa-f:]+)$'))
+      - server_entry.rpc_listen_address is not defined or (server_entry.rpc_listen_address is string and server_entry.rpc_listen_address is match('^([0-9.]+|[0-9A-Fa-f:]+)$'))
+      - server_entry.sslCert is match('^/')
+      - server_entry.sslKey is match('^/')
+      - _woodpecker_method != 'native' or (server_entry.sslCert is match('^/[^\s%]+$') and server_entry.sslKey is match('^/[^\s%]+$'))
+      - server_entry.server_volumes is not defined or (server_entry.server_volumes is sequence and server_entry.server_volumes is not string and server_entry.server_volumes is not mapping)
+      - (server_entry.server_volumes | default([]) | reject('string') | list | length) == 0
+      - (server_entry.githubID is defined and server_entry.githubSecret is defined) or (server_entry.githubID is not defined and server_entry.gitlabId is defined and server_entry.gitlabSecret is defined)
+      - server_entry.logFile is not defined or (server_entry.logFile is match('^[A-Za-z0-9_.-]+$') and server_entry.logFile not in ['.', '..'])
+      - _woodpecker_db.driver in ['postgres', 'sqlite3', 'sqlite', 'mysql', 'mariadb']
+      - _woodpecker_db.managed is boolean
+      - not _woodpecker_db.managed or _woodpecker_db.driver == 'postgres'
+      - not _woodpecker_db.managed or _woodpecker_db.datasource is not defined
+      - not _woodpecker_db.managed or _woodpecker_method != 'docker' or _woodpecker_db.host not in ['localhost', '127.0.0.1', '::1']
+      - not _woodpecker_db.managed or _woodpecker_db.host in _woodpecker_db_local_hosts or (_woodpecker_db.hba_address is defined and _woodpecker_db.hba_address is string and _woodpecker_db.hba_address | length > 0)
+      - _woodpecker_db.driver != 'postgres' or _woodpecker_db.datasource is defined or (_woodpecker_db.name | string | length > 0 and _woodpecker_db.user | string | length > 0 and _woodpecker_db.password | string | length > 0 and _woodpecker_db.host is match('^([A-Za-z0-9_.-]+|[0-9A-Fa-f:]+)$') and _woodpecker_db.port | int >= 1 and _woodpecker_db.port | int <= 65535)
+      - _woodpecker_db.driver not in ['mysql', 'mariadb'] or (_woodpecker_db.datasource | default('') | length > 0)
+      - _woodpecker_db.driver not in ['sqlite3', 'sqlite'] or _woodpecker_db.datasource is not defined
+      - not _woodpecker_db.managed or (_woodpecker_db.name is match('^[A-Za-z_][A-Za-z0-9_-]*$') and _woodpecker_db.user is match('^[A-Za-z_][A-Za-z0-9_-]*$'))
+      - _woodpecker_method != 'docker' or _woodpecker_network.name is match('^[A-Za-z0-9][A-Za-z0-9_.-]*$')
+      - _woodpecker_method != 'docker' or _woodpecker_network.subnet | length > 0
+      - _woodpecker_method != 'docker' or _woodpecker_network.gateway | length > 0
+      - _woodpecker_reset_server.keys() | difference(['database', 'server_data', 'logs', 'agent_registration', 'confirm']) | length == 0
+      - _woodpecker_reset_server.values() | reject('boolean') | list | length == 0
+      - not (_woodpecker_reset_server.database or _woodpecker_reset_server.server_data or _woodpecker_reset_server.logs) or _woodpecker_reset_server.confirm
+      - not _woodpecker_reset_server.database or _woodpecker_db.managed or _woodpecker_db.driver in ['sqlite3', 'sqlite']
+      - not _woodpecker_reset_server.server_data or _woodpecker_db.driver not in ['sqlite3', 'sqlite'] or _woodpecker_reset_server.database
+      - not _woodpecker_reset_server.logs or server_entry.logFile is defined
+    fail_msg: Invalid server, database, network or reset configuration.
+  no_log: true
+
+- name: Validate backup policy dictionaries
+  assert:
+    that:
+      - woodpecker_backup is mapping
+      - server_entry.backup | default({}) is mapping
+    fail_msg: Backup policies must be mappings.
+  no_log: true
+
+- name: Require explicit boolean backup switches
+  vars:
+    _woodpecker_effective_backup: "{{ {'enabled': false, 'before_upgrade': true, 'before_downgrade': true, 'before_reset': true, 'request': false} | combine(woodpecker_backup) | combine(server_entry.backup | default({})) }}"
+  assert:
+    that:
+      - _woodpecker_effective_backup.enabled is boolean
+      - _woodpecker_effective_backup.before_upgrade is boolean
+      - _woodpecker_effective_backup.before_downgrade is boolean
+      - _woodpecker_effective_backup.before_reset is boolean
+      - _woodpecker_effective_backup.request is boolean
+    fail_msg: Backup switches must be YAML booleans, not strings or numbers.
+  no_log: true

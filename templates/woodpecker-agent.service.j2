@@ -1,19 +1,25 @@
+# Managed by ansible_roles_woodpecker
 [Unit]
-Description=WoodpeckerCI agent
+Description=WoodpeckerCI agent {{ instance.clientName }}
 Documentation=https://woodpecker-ci.org/docs/administration/configuration/agent
-Requires=network.target
-After=network.target
-ConditionFileNotEmpty={{ woodpecker_config_dir }}{{ instance.clientName }}-woodpecker-agent.env
-ConditionPathExists={{ woodpecker_config_dir }}{{ instance.clientName }}-woodpecker-agent.env
+Wants=network-online.target
+After=network-online.target
+ConditionFileNotEmpty={{ [_woodpecker_config, 'agent.env'] | path_join }}
 
 [Service]
 Type=simple
-EnvironmentFile={{ woodpecker_config_dir }}{{ instance.clientName }}-woodpecker-agent.env
-User=root
-Group=root
-ExecStart=/usr/local/bin/woodpecker-agent
-WorkingDirectory=/var/lib/woodpecker/
-StateDirectory=woodpecker
+EnvironmentFile={{ [_woodpecker_config, 'agent.env'] | path_join }}
+User={{ instance.user }}
+Group={{ instance.group }}
+{% if instance.supplementary_groups | length > 0 %}
+SupplementaryGroups={{ instance.supplementary_groups | join(' ') }}
+{% endif %}
+ExecStart=woodpecker-agent
+WorkingDirectory={{ _woodpecker_work }}
+Restart={{ instance.systemd.restart }}
+RestartSec={{ instance.systemd.restart_sec }}s
+TimeoutStopSec={{ instance.systemd.timeout_stop_sec }}s
+UMask=0077
 
 [Install]
 WantedBy=multi-user.target
