@@ -12,6 +12,12 @@
     - name: Validate reset options
       import_tasks: reset.yml
 
+    - name: Initialize shared agent secret cache
+      set_fact:
+        _woodpecker_shared_secrets: {}
+      no_log: true
+      when: (ciServer | default(false) is sameas true) or (ciAgent | default(false) is sameas true)
+
     - name: Resolve Woodpecker version
       import_tasks: version.yml
 

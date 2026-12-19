@@ -154,3 +154,37 @@
           - _woodpecker_servers[2]._db_delegate == inventory_hostname
           - _woodpecker_servers[2]._db.host == 'host.docker.internal'
           - _woodpecker_servers[2]._hba_address == woodpecker_docker_network.subnet
+
+    - name: Normalize Bitbucket Cloud and Data Center
+      include_tasks: ../tasks/server/prepare.yml
+      vars:
+        woodpecker_servers:
+          - name: bitbucket
+            domainName: example.invalid
+            agentSecret: test-only
+            sslCert: /etc/test/cert.pem
+            sslKey: /etc/test/key.pem
+            bitbucketId: cloud-id
+            bitbucketSecret: cloud-secret
+
+          - name: bitbucket_dc
+            domainName: example.invalid
+            install_method: docker
+            port: 8443
+            rpcPort: 9001
+            agentSecret: test-only
+            sslCert: /etc/test/cert.pem
+            sslKey: /etc/test/key.pem
+            bitbucketDcUrl: https://forge.example.invalid
+            bitbucketDcClientId: dc-id
+            bitbucketDcClientSecret: dc-secret
+            bitbucketDcGitUsername: service
+            bitbucketDcGitPassword: dc-password
+            bitbucketDcScopeProjectAdmin: true
+
+    - name: Verify both Bitbucket configurations
+      assert:
+        that:
+          - _woodpecker_servers[0].bitbucketId == 'cloud-id'
+          - _woodpecker_servers[1].bitbucketDcUrl == 'https://forge.example.invalid'
+          - _woodpecker_servers[1].bitbucketDcScopeProjectAdmin

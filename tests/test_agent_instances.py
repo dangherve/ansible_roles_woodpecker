@@ -9,11 +9,12 @@ from ansible.errors import AnsibleFilterError
 
 
 class AgentInstances(unittest.TestCase):
-    def normalize(self, entries, profiles=None):
+    def normalize(self, entries, profiles=None, servers=None):
         return normalize_agents(
             entries,
-            [{"name": "ci", "domainName": "example.invalid", "rpcPort": 9000,
-              "agentSecret": "test-only"}],
+            servers if servers is not None else [
+                {"name": "ci", "domainName": "example.invalid", "rpcPort": 9000,
+                 "agentSecret": "test-only"}],
             profiles or {},
             {"max_workflows": 1, "manage_account": True,
              "grpc_secure": False, "grpc_skip_verify": False},
@@ -83,6 +84,36 @@ class AgentInstances(unittest.TestCase):
             "local", {"name": "local", "instance": "deploy", "state": "absent"}]}])
         self.assertEqual(result[1]["clientName"], "ci_local_deploy")
         self.assertEqual(result[1]["state"], "absent")
+
+    def test_missing_shared_secret_uses_one_server_key(self):
+        result = self.normalize([{"name": "ci", "backends": ["docker", "local"]}],
+                                servers=[{"name": "ci", "domainName": "EXAMPLE.invalid."}])
+        self.assertEqual([a["_shared_secret_server"] for a in result],
+                         ["ci.example.invalid", "ci.example.invalid"])
+        self.assertTrue(all("_agent_credential" not in a for a in result))
+
+    def test_explicit_shared_credential_takes_precedence(self):
+        agent = self.normalize([{"name": "ci", "agentSecret": "explicit"}])[0]
+        self.assertEqual(agent["_agent_credential"], "explicit")
+        self.assertNotIn("_shared_secret_server", agent)
+
+    def test_invalid_explicit_credential_does_not_trigger_generation(self):
+        for value in ("", None, 123, "bad\nvalue"):
+            with self.subTest(value=value), self.assertRaises(AnsibleFilterError):
+                self.normalize([{"name": "ci", "agentSecret": value}])
+
+    def test_automatic_individual_requires_api_token(self):
+        with self.assertRaisesRegex(AnsibleFilterError, "requires api_token"):
+            self.normalize([{"name": "ci", "registration": "individual"}])
+        agent = self.normalize([{"name": "ci", "registration": "individual",
+                                 "api_token": "test-admin"}])[0]
+        self.assertNotIn("_agent_credential", agent)
+        self.assertNotIn("_shared_secret_server", agent)
+
+    def test_manual_individual_does_not_require_api(self):
+        agent = self.normalize([{"name": "ci", "registration": "individual",
+                                 "agent_token": "manual-token"}])[0]
+        self.assertEqual(agent["_agent_credential"], "manual-token")
 
 
 if __name__ == "__main__":

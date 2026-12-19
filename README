@@ -13,6 +13,11 @@ enabled component. Component entry points prepare their own configuration
 before deployment. When multiple components are enabled, they are managed sequentially
 (server, agent, CLI); a later component's invalid configuration does not roll back
 an earlier deployment. Server and agent preparation are independent.
+Dynamic instance includes use the server name or agent clientName as their loop
+key, looking up the remaining settings on each host. With the default linear
+strategy, matching instance names can share task batches across hosts even when
+host-specific settings differ. Native and Docker server deployments are grouped
+separately. Instances remain sequential on each host.
 Both server and agent deployments call the shared config_root.yml task before
 writing configuration. By default the root is 0711, the servers directory 0700,
 and agent configuration directories have dedicated groups and private permissions.
@@ -66,13 +71,14 @@ Check mode is best-effort: standard modules handle simulation, read-only
 queries can run, and custom backups and PostgreSQL reloads are skipped. A
 complete first installation in check mode is not guaranteed.
 
-TODO (blocked by external Ansible data synchronization):
-  - Automatic shared agentSecret generation when omitted. Generate one secure
-    random secret per Woodpecker server on the Ansible controller and persist
-    it in the shared, protected Ansible data store. Reuse it across server and
-    agent deployments, independent playbook runs and different controllers.
-    Explicit agentSecret values must take precedence; never regenerate a
-    secret on each run. Keep secrets out of Git and task logs.
-    Implement only once the external Ansible data synchronization mechanism
-    is configured and available. Synchronization itself remains outside this role.
-    Until then, continue to supply agentSecret explicitly for shared mode.
+Shared-state integration:
+  - Explicit agentSecret and agent_token remain supported without shared state.
+  - When agentSecret is omitted, dangherve.shared_state generates and persists
+    one secret per server FQDN; all controllers use the same shared inventory.
+    Import a working secret before omitting it on existing deployments.
+  - Individual enrollment can create a new server-wide agent using api_token
+    when agent_token is omitted. Its ID and token are persisted in shared state.
+  - The collection (v1.2.1 or compatible) and its storage configuration are
+    external dependencies for automatic credentials only. Use encrypted storage,
+    configured on each controller. No synchronization infrastructure is deployed
+    by this role. See README-agent-configuration.md for examples and recovery.

@@ -10,10 +10,11 @@
     file: preflight.yml
     apply:
       tags: [server]
-  loop: "{{ _woodpecker_servers }}"
+  loop: "{{ _woodpecker_servers | map(attribute='name') | list }}"
   loop_control:
-    loop_var: instance
-    label: "{{ instance.name }}"
+    loop_var: _woodpecker_server_name
+  vars:
+    instance: "{{ _woodpecker_servers | selectattr('name', 'equalto', _woodpecker_server_name) | first }}"
   no_log: true
 
 - name: Install shared native server binary
@@ -29,7 +30,8 @@
     apply:
       tags: [server]
   no_log: true
-  loop: "{{ _woodpecker_servers }}"
+  loop: "{{ _woodpecker_servers | map(attribute='name') | list }}"
   loop_control:
-    loop_var: instance
-    label: "{{ instance.name }}"
+    loop_var: _woodpecker_server_name
+  vars:
+    instance: "{{ _woodpecker_servers | selectattr('name', 'equalto', _woodpecker_server_name) | first }}"

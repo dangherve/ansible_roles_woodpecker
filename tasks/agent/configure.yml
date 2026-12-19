@@ -1,3 +1,9 @@
+- name: Register individual agent when token is omitted
+  include_tasks: register_individual.yml
+  when:
+    - instance.registration == 'individual'
+    - instance._agent_credential is not defined
+
 - name: Prepare agent service account
   import_tasks: account.yml
 
@@ -6,7 +12,7 @@
 
 - name: Store agent credential separately
   copy:
-    content: "{{ instance._agent_credential }}"
+    content: "{{ instance._agent_credential if instance._agent_credential is defined else (_woodpecker_individual_token if instance.registration == 'individual' else _woodpecker_shared_secrets[instance._shared_secret_server]) }}"
     dest: "{{ [_woodpecker_config, 'agent.secret'] | path_join }}"
     owner: root
     group: "{{ instance.group }}"

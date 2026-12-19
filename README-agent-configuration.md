@@ -83,7 +83,49 @@ Shared mode uses the central server agentSecret. Manual individual mode accepts 
         registration: individual
         agent_token: "{{ vault_ci_docker_token }}"
 
-Both use a separate protected secret file. Automatic API registration is not implemented yet. An agent token is not an administrator API token; administrative tokens must remain on the controller. Changing registration method does not delete old remote registrations or automatically migrate identities.
+Both use a separate protected secret file. An agent token is not an administrator API token; administrative tokens must remain on the controller. Changing registration method does not delete old remote registrations or automatically migrate identities.
+
+### Automatically generate a shared secret
+
+Install/configure `dangherve.shared_state` (v1.2.1 or compatible) on each controller, using the same shared-state inventory ID, primary and encryption key. The role does not deploy shared-state infrastructure. Use encrypted storage for credentials.
+
+For a new server, omit `agentSecret` from the server and its agent-only registry entries. The first deployment (server or agent) creates a 64-character random secret in namespace `woodpecker`, key `servers/<server-fqdn>/agentSecret` (lowercase, without a trailing dot). Every subsequent deployment reuses it, including deployments using a different controller. An explicit secret bypasses this feature.
+
+**Existing server:** Before removing an existing explicit secret, import that same working value once using a controller task (example for ci.example.org):
+
+    - name: Import existing shared agent secret
+      dangherve.shared_state.record:
+        namespace: woodpecker
+        key: servers/ci.example.org/agentSecret
+        action: put
+        expected_revision: 0
+        value: "{{ vault_ci_agent_secret }}"
+        sensitive: true
+      no_log: true
+
+If the key already exists, compare/reconcile it instead of overwriting it. Only omit the explicit value after the store contains the working secret, and omit it consistently on all server and agent hosts. No automatic rotation or migration is performed. A missing/unavailable secret fails deployment; a first creation in check mode cannot supply a value.
+
+### Automatically register an individual agent
+
+For a new agent, use the following inventory. The administrator API token is controller-only; it is distinct from the automatically generated agent token. Set `public_url` if using a reverse proxy with a custom external URL.
+
+    woodpecker_servers:
+      - name: ci
+        domainName: example.org
+        rpcPort: 9000
+        api_token: "{{ vault_ci_api_token }}"
+
+    woodpecker_agents:
+      - name: ci
+        backends:
+          - name: docker
+            registration: individual
+
+When `agent_token` is omitted, the role creates a server-wide agent through the HTTPS API and stores its ID and token in encrypted shared state, namespace `woodpecker`, key `servers/<server-fqdn>/agents/<inventory_hostname>/<clientName>`. It reuses the token across playbook runs and controllers, verifying the remote ID, name and token. Manual `agent_token` always takes precedence and requires neither API registration nor shared state.
+
+Start with a new identity: do not use automatic enrollment to adopt an existing manually registered agent. An existing local registration file blocks enrollment. If the API confirms a saved registration is absent and the local file is absent, the role can create a replacement. An explicitly absent agent with an API token can use the removal procedure below; the old shared-state record is retained until a subsequent enrollment. Do not run simultaneous deployment and removal for the same agent.
+
+**Interrupted enrollment:** The role first commits a `pending` reservation using a shared-state revision check, then calls the creation API once and saves the returned ID and token. It never blindly retries a POST. If interrupted after the reservation, the next run fails rather than creating a duplicate. Inspect the server and shared-state record. With the current revision, use `dangherve.shared_state.record` with `action: put`, `expected_revision`, `sensitive: true`, and a JSON string value of either `{"state":"registered","name":"<agent-hostname>","id":123,"token":"<existing-agent-token>"}` when the matching remote record is confirmed, or `{"state":"removed","name":"<agent-hostname>"}` only after confirming no remote record was created. Never expose tokens in logs or commit them to Git. First enrollment cannot run in check mode. If storage has a queued change or conflict, reconcile it using the shared-state collection before continuing.
 
 ## Optional removal of the server registration
 
