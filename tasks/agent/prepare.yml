@@ -22,7 +22,7 @@
 
 - name: Resolve missing shared secrets for active agents
   include_tasks: ../shared_secret.yml
-  loop: "{{ _woodpecker_agents | selectattr('state', 'in', ['present', 'stopped']) | selectattr('_shared_secret_server', 'defined') | map(attribute='_shared_secret_server') | unique | list }}"
+  loop: "{{ _woodpecker_agents | default([]) | selectattr('state', 'in', ['present', 'stopped']) | selectattr('_shared_secret_server', 'defined') | map(attribute='_shared_secret_server') | unique | list }}"
   loop_control:
     loop_var: _woodpecker_secret_server
   when: _woodpecker_secret_server not in (_woodpecker_shared_secrets | default({}))

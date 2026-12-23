@@ -6,9 +6,9 @@ Task organization:
   tasks/cli/    CLI package installation
   tasks/       Shared validation, configuration root, reset, version and package tasks
 
-Component tags: agent, server, cli. The root tasks/main.yml imports each component
-main.yml once. The root first validates the selected component switches via validate.yml, then
-runs shared reset, version and package initialization and conditionally imports each
+Component tags: agent, server, cli. The root tasks/main.yml conditionally includes each component
+main.yml once, so disabled components are not evaluated on those hosts. The root first validates the selected component switches via validate.yml, then
+runs shared reset, version and package initialization and includes each
 enabled component. Component entry points prepare their own configuration
 before deployment. When multiple components are enabled, they are managed sequentially
 (server, agent, CLI); a later component's invalid configuration does not roll back

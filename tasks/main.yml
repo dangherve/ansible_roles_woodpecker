@@ -25,16 +25,25 @@
       import_tasks: package.yml
 
 - name: Manage Woodpecker servers
-  import_tasks: server/main.yml
+  include_tasks:
+    file: server/main.yml
+    apply:
+      tags: [server]
   when: ciServer | default(false) is sameas true
   tags: [server]
 
 - name: Manage Woodpecker agents
-  import_tasks: agent/main.yml
+  include_tasks:
+    file: agent/main.yml
+    apply:
+      tags: [agent]
   when: ciAgent | default(false) is sameas true
   tags: [agent]
 
 - name: Manage Woodpecker CLI
-  import_tasks: cli/main.yml
+  include_tasks:
+    file: cli/main.yml
+    apply:
+      tags: [cli]
   when: ciCli | default(false) is sameas true
   tags: [cli]

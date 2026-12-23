@@ -10,7 +10,7 @@
     file: preflight.yml
     apply:
       tags: [server]
-  loop: "{{ _woodpecker_servers | map(attribute='name') | list }}"
+  loop: "{{ _woodpecker_servers | default([]) | map(attribute='name') | list }}"
   loop_control:
     loop_var: _woodpecker_server_name
   vars:
@@ -24,14 +24,26 @@
       tags: [server]
   when: _woodpecker_servers | selectattr('install_method', 'equalto', 'native') | list | length > 0
 
-- name: Configure each Woodpecker server
+- name: Configure each native Woodpecker server
   include_tasks:
-    file: "{{ instance.install_method }}.yml"
+    file: native.yml
     apply:
       tags: [server]
-  no_log: true
-  loop: "{{ _woodpecker_servers | map(attribute='name') | list }}"
+  loop: "{{ _woodpecker_servers | default([]) | selectattr('install_method', 'equalto', 'native') | map(attribute='name') | list }}"
   loop_control:
     loop_var: _woodpecker_server_name
   vars:
     instance: "{{ _woodpecker_servers | selectattr('name', 'equalto', _woodpecker_server_name) | first }}"
+  no_log: true
+
+- name: Configure each Docker Woodpecker server
+  include_tasks:
+    file: docker.yml
+    apply:
+      tags: [server]
+  loop: "{{ _woodpecker_servers | default([]) | selectattr('install_method', 'equalto', 'docker') | map(attribute='name') | list }}"
+  loop_control:
+    loop_var: _woodpecker_server_name
+  vars:
+    instance: "{{ _woodpecker_servers | selectattr('name', 'equalto', _woodpecker_server_name) | first }}"
+  no_log: true

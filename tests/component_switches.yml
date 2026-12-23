@@ -55,3 +55,57 @@
           assert:
             that:
               - ansible_failed_task.name is search('Validate agent component switch')
+
+# Mix server-only, agent-only and disabled hosts in the same linear play.
+# Empty valid instance lists ensure no actual packages or services are touched.
+- name: Create test inventory for mixed activation
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Add server-only host
+      add_host:
+        name: woodpecker_test_server
+        groups: woodpecker_mixed_components
+        ansible_connection: local
+        ciServer: true
+        ciAgent: false
+        woodpecker_servers: []
+        woodpecker_agents: invalid
+
+    - name: Add agent-only host
+      add_host:
+        name: woodpecker_test_agent
+        groups: woodpecker_mixed_components
+        ansible_connection: local
+        ciServer: false
+        ciAgent: true
+        woodpecker_servers: []
+        woodpecker_agents: []
+
+    - name: Add disabled host
+      add_host:
+        name: woodpecker_test_disabled
+        groups: woodpecker_mixed_components
+        ansible_connection: local
+        ciServer: false
+        ciAgent: false
+        woodpecker_servers: invalid
+        woodpecker_agents: invalid
+
+- name: Verify mixed component activation
+  hosts: woodpecker_mixed_components
+  gather_facts: false
+  strategy: linear
+  vars:
+    ciCli: false
+    woodpecker_version: "3.21.0"
+  tasks:
+    - name: Execute role with different component switches
+      include_role:
+        name: "{{ playbook_dir }}/.."
+
+    - name: Verify only enabled component lists were initialized
+      assert:
+        that:
+          - (ciServer and _woodpecker_servers == []) or (not ciServer and _woodpecker_servers is not defined)
+          - (ciAgent and _woodpecker_agents == []) or (not ciAgent and _woodpecker_agents is not defined)

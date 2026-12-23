@@ -17,7 +17,7 @@
     file: prepare_server.yml
     apply:
       tags: [server]
-  loop: "{{ woodpecker_servers | map(attribute='name') | list }}"
+  loop: "{{ woodpecker_servers | default([]) | map(attribute='name') | list }}"
   loop_control:
     loop_var: _woodpecker_server_name
   vars:
